@@ -982,3 +982,242 @@ except ImportError:
     # Fallback: RichFormatter will be None, but Rich is a required dependency
     # so this should not happen in normal usage
     RichFormatter = None  # type: ignore[assignment, misc]
+
+
+def format_aggregated_stats(
+    aggregated: "AggregatedStats",
+    format_type: OutputFormat,
+    options: FormatterOptions | None = None,
+) -> str:
+    """
+    Format aggregated statistics into a string.
+
+    Args:
+        aggregated: AggregatedStats to format.
+        format_type: Output format type.
+        options: Formatter options.
+
+    Returns:
+        Formatted string representation.
+    """
+    options = options or FormatterOptions()
+
+    if format_type == OutputFormat.JSON:
+        return _format_aggregated_json(aggregated)
+    elif format_type == OutputFormat.YAML:
+        return _format_aggregated_yaml(aggregated)
+    elif format_type == OutputFormat.CSV:
+        return _format_aggregated_csv(aggregated)
+    elif format_type == OutputFormat.MARKDOWN:
+        return _format_aggregated_markdown(aggregated)
+    elif format_type == OutputFormat.RICH:
+        return _format_aggregated_rich(aggregated, options)
+    elif format_type == OutputFormat.TEXT:
+        return _format_aggregated_text(aggregated)
+    else:
+        # Console format
+        return _format_aggregated_console(aggregated)
+
+
+def _format_aggregated_json(aggregated: "AggregatedStats") -> str:
+    """Format aggregated stats as JSON."""
+    import json
+
+    data = aggregated.to_dict()
+    data["repository_stats"] = [
+        {
+            "name": r.name,
+            "path": str(r.path),
+            "has_stats": r.has_stats,
+            "error": r.error,
+            "stats": r.stats.to_dict() if r.stats else None,
+        }
+        for r in aggregated.repository_stats
+    ]
+    data["unique_authors"] = list(aggregated.unique_authors)
+    return json.dumps(data, indent=2, default=str)
+
+
+def _format_aggregated_yaml(aggregated: "AggregatedStats") -> str:
+    """Format aggregated stats as YAML."""
+    try:
+        import yaml
+    except ImportError:
+        return _format_aggregated_yaml_fallback(aggregated)
+
+    data = aggregated.to_dict()
+    data["repository_stats"] = [
+        {
+            "name": r.name,
+            "path": str(r.path),
+            "total_commits": r.stats.total_commits if r.stats else 0,
+            "current_streak": r.stats.current_streak if r.stats else 0,
+            "longest_streak": r.stats.longest_streak if r.stats else 0,
+        }
+        for r in aggregated.repository_stats
+    ]
+    data["unique_authors"] = list(aggregated.unique_authors)
+    return yaml.dump(data, default_flow_style=False, sort_keys=False)
+
+
+def _format_aggregated_yaml_fallback(aggregated: "AggregatedStats") -> str:
+    """Fallback YAML formatting without PyYAML."""
+    lines = []
+    lines.append(f"total_repositories: {aggregated.total_repositories}")
+    lines.append(f"repositories_analyzed: {aggregated.repositories_analyzed}")
+    lines.append(f"total_commits: {aggregated.total_commits}")
+    lines.append(f"total_authors: {aggregated.total_authors}")
+    lines.append(f"max_current_streak: {aggregated.max_current_streak}")
+    lines.append(f"max_longest_streak: {aggregated.max_longest_streak}")
+    return "\n".join(lines)
+
+
+def _format_aggregated_csv(aggregated: "AggregatedStats") -> str:
+    """Format aggregated stats as CSV."""
+    lines = []
+    lines.append("metric,value")
+
+    data = aggregated.to_dict()
+    for key, value in data.items():
+        if key not in ("repository_stats", "unique_authors", "calculated_at"):
+            lines.append(f'"{key}",{value}')
+
+    lines.append("")
+    lines.append("repository,commits,current_streak,longest_streak")
+    for r in aggregated.repository_stats:
+        commits = r.stats.total_commits if r.stats else 0
+        current = r.stats.current_streak if r.stats else 0
+        longest = r.stats.longest_streak if r.stats else 0
+        lines.append(f'"{r.name}",{commits},{current},{longest}')
+
+    return "\n".join(lines)
+
+
+def _format_aggregated_markdown(aggregated: "AggregatedStats") -> str:
+    """Format aggregated stats as Markdown."""
+    lines = []
+
+    lines.append("# Multi-Repository Git Streak Report")
+    lines.append("")
+    lines.append("## Summary")
+    lines.append("")
+    lines.append("| Metric | Value |")
+    lines.append("|--------|-------|")
+    lines.append(f"| Total Repositories | {aggregated.total_repositories} |")
+    lines.append(f"| Repositories Analyzed | {aggregated.repositories_analyzed} |")
+    lines.append(f"| Total Commits | {aggregated.total_commits} |")
+    lines.append(f"| Unique Authors | {aggregated.total_authors} |")
+    lines.append(f"| Max Current Streak | {aggregated.max_current_streak} days |")
+    lines.append(f"| Max Longest Streak | {aggregated.max_longest_streak} days |")
+    lines.append(f"| Best Streak Repo | {aggregated.max_longest_streak_repo} |")
+    lines.append("")
+
+    lines.append("## Repositories")
+    lines.append("")
+    lines.append("| Repository | Commits | Current Streak | Longest Streak |")
+    lines.append("|------------|---------|----------------|----------------|")
+
+    for r in aggregated.get_top_repositories(limit=20, sort_by="commits"):
+        commits = r.stats.total_commits if r.stats else 0
+        current = r.stats.current_streak if r.stats else 0
+        longest = r.stats.longest_streak if r.stats else 0
+        lines.append(f"| {r.name} | {commits} | {current} | {longest} |")
+
+    lines.append("")
+    lines.append(f"*Report generated at {aggregated.calculated_at.strftime('%Y-%m-%d %H:%M:%S UTC') if aggregated.calculated_at else 'N/A'}*")
+
+    return "\n".join(lines)
+
+
+def _format_aggregated_text(aggregated: "AggregatedStats") -> str:
+    """Format aggregated stats as plain text."""
+    lines = []
+
+    lines.append("Multi-Repository Git Streak Report")
+    lines.append("=" * 50)
+    lines.append("")
+    lines.append("Summary:")
+    lines.append(f"  Total Repositories: {aggregated.total_repositories}")
+    lines.append(f"  Repositories Analyzed: {aggregated.repositories_analyzed}")
+    lines.append(f"  Total Commits: {aggregated.total_commits}")
+    lines.append(f"  Unique Authors: {aggregated.total_authors}")
+    lines.append(f"  Max Current Streak: {aggregated.max_current_streak} days")
+    lines.append(f"  Max Longest Streak: {aggregated.max_longest_streak} days ({aggregated.max_longest_streak_repo})")
+    lines.append("")
+
+    lines.append("Top Repositories:")
+    for idx, r in enumerate(aggregated.get_top_repositories(limit=10, sort_by="commits"), 1):
+        commits = r.stats.total_commits if r.stats else 0
+        current = r.stats.current_streak if r.stats else 0
+        longest = r.stats.longest_streak if r.stats else 0
+        lines.append(f"  {idx}. {r.name}: {commits} commits (streak: {current}/{longest})")
+
+    return "\n".join(lines)
+
+
+def _format_aggregated_console(aggregated: "AggregatedStats") -> str:
+    """Format aggregated stats for console output."""
+    return _format_aggregated_text(aggregated)
+
+
+def _format_aggregated_rich(
+    aggregated: "AggregatedStats",
+    options: FormatterOptions,
+) -> str:
+    """Format aggregated stats using Rich."""
+    from io import StringIO
+    from rich.console import Console
+    from rich.table import Table
+
+    output = StringIO()
+    console = Console(file=output, force_terminal=True)
+
+    # Title
+    console.print("[bold cyan]Multi-Repository Git Streak Report[/bold cyan]")
+    console.print()
+
+    # Summary Table
+    summary_table = Table(
+        title="[bold cyan]Summary[/bold cyan]",
+        show_header=False,
+        border_style="blue",
+    )
+    summary_table.add_column("Metric", style="cyan")
+    summary_table.add_column("Value", style="green")
+
+    summary_table.add_row("Total Repositories", str(aggregated.total_repositories))
+    summary_table.add_row("Repositories Analyzed", str(aggregated.repositories_analyzed))
+    summary_table.add_row("Total Commits", str(aggregated.total_commits))
+    summary_table.add_row("Unique Authors", str(aggregated.total_authors))
+    summary_table.add_row("Max Current Streak", f"{aggregated.max_current_streak} days")
+    summary_table.add_row("Max Longest Streak", f"{aggregated.max_longest_streak} days")
+    summary_table.add_row("Best Streak Repo", aggregated.max_longest_streak_repo or "N/A")
+
+    console.print(summary_table)
+    console.print()
+
+    # Repositories Table
+    if aggregated.repository_stats:
+        repos_table = Table(
+            title="[bold cyan]Repositories[/bold cyan]",
+            show_header=True,
+            header_style="bold magenta",
+            border_style="blue",
+        )
+        repos_table.add_column("#", justify="center", style="cyan", width=4)
+        repos_table.add_column("Repository", style="green")
+        repos_table.add_column("Commits", justify="right", style="yellow")
+        repos_table.add_column("Current", justify="right", style="cyan")
+        repos_table.add_column("Longest", justify="right", style="magenta")
+
+        for idx, r in enumerate(aggregated.get_top_repositories(limit=15, sort_by="commits"), 1):
+            commits = r.stats.total_commits if r.stats else 0
+            current = r.stats.current_streak if r.stats else 0
+            longest = r.stats.longest_streak if r.stats else 0
+            repos_table.add_row(str(idx), r.name, str(commits), str(current), str(longest))
+
+        console.print(repos_table)
+
+    result = output.getvalue()
+    output.close()
+    return result

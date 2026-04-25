@@ -17,10 +17,12 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.text import Text
 
+from git_streak.aggregator import AggregatedStats, StatsAggregator, aggregate_repositories
 from git_streak.config import ConfigLoader, search_config_file
 from git_streak.formatter import (
     FormatterOptions,
     OutputFormat,
+    format_aggregated_stats,
     get_formatter,
 )
 from git_streak.history import CommitHistoryParser
@@ -30,6 +32,7 @@ from git_streak.repository import (
     RepositoryError,
     get_repository,
 )
+from git_streak.scanner import RepositoryScanner, ScanOptions, ScanAbortedError, ScanError, find_immediate_repositories
 from git_streak.streak import StreakCalculator, StreakStats
 
 # Console for rich output
@@ -252,6 +255,26 @@ def cli() -> None:
     default=False,
     help="Disable colored output",
 )
+@click.option(
+    "--all",
+    "scan_all",
+    is_flag=True,
+    default=False,
+    help="Scan all subdirectories for git repositories and aggregate stats",
+)
+@click.option(
+    "--max-depth",
+    type=int,
+    default=3,
+    help="Maximum directory depth when scanning with --all (default: 3)",
+)
+@click.option(
+    "--exclude-repo",
+    "exclude_repos",
+    multiple=True,
+    type=str,
+    help="Exclude repository by name pattern (can be specified multiple times)",
+)
 def stats(
     path: Path | None,
     output_format: str | None,
@@ -266,6 +289,9 @@ def stats(
     config_path: Path | None,
     verbose: bool,
     no_color: bool,
+    scan_all: bool,
+    max_depth: int,
+    exclude_repos: tuple[str, ...],
 ) -> None:
     """
     Show git contribution streak statistics.
@@ -287,6 +313,74 @@ def stats(
         # Resolve path
         repo_path = path or Path.cwd()
 
+        # Handle --all (multi-repository) mode
+        if scan_all:
+            if verbose:
+                console.print(f"[dim]Scanning for git repositories under: {repo_path}[/dim]")
+
+            # Load configuration
+            config_loader = ConfigLoader(config_path)
+            if config_path:
+                config = config_loader.load(config_path)
+            else:
+                config = config_loader.load()
+
+            # Merge CLI options with config
+            final_days = days_range if days_range is not None else config.days_range
+            final_branches = exclude_branches if exclude_branches else tuple(config.exclude_branches)
+            final_paths = exclude_paths if exclude_paths else tuple(config.exclude_paths)
+            final_format = output_format or config.default_format
+
+            # Resolve output format
+            fmt = resolve_output_format(final_format)
+
+            # Handle color settings
+            if no_color or config.no_color:
+                import os
+                os.environ["NO_COLOR"] = "1"
+
+            # Create exclude patterns
+            exclude_patterns = set(config.exclude_patterns) if hasattr(config, 'exclude_patterns') else set()
+            exclude_patterns.update(exclude_repos)
+
+            # Create aggregator
+            aggregator = StatsAggregator(
+                exclude_patterns=exclude_patterns,
+                max_depth=max_depth,
+            )
+
+            # Progress callback
+            def progress_callback(current: int, total: int, repo_name: str) -> None:
+                if verbose:
+                    console.print(f"[dim]Processing {current}/{total}: {repo_name}[/dim]")
+
+            # Aggregate statistics
+            aggregated = aggregator.aggregate(
+                root_path=repo_path,
+                days_range=final_days,
+                exclude_branches=set(final_branches),
+                exclude_paths=set(final_paths),
+                verbose=verbose,
+                progress_callback=progress_callback,
+            )
+
+            # Format and output
+            if verbose:
+                console.print("[dim]Formatting output...[/dim]")
+
+            output = format_aggregated_stats(aggregated, fmt)
+
+            if fmt == OutputFormat.RICH:
+                console.print(output)
+            else:
+                click.echo(output)
+
+            if verbose:
+                console.print("[dim]Done![/dim]")
+
+            return
+
+        # Single repository mode (original logic)
         if verbose:
             console.print(f"[dim]Analyzing repository: {repo_path}[/dim]")
 
@@ -386,6 +480,9 @@ def stats(
         sys.exit(1)
     except RepositoryError as e:
         console.print(f"[bold red]Error:[/bold red] {e}", err=True)
+        sys.exit(1)
+    except ScannerError as e:
+        console.print(f"[bold red]Scan Error:[/bold red] {e}", err=True)
         sys.exit(1)
     except Exception as e:
         console.print(f"[bold red]Unexpected error:[/bold red] {e}", err=True)
