@@ -306,7 +306,7 @@ class ConsoleFormatter(BaseFormatter):
         return "=" * 50
 
 
-class JSONFormatter(BaseFormatter):
+class JsonFormatter(BaseFormatter):
     """
     Formatter for JSON output.
 
@@ -948,7 +948,7 @@ def get_formatter(
     formatters = {
         OutputFormat.CONSOLE: ConsoleFormatter,
         OutputFormat.TEXT: TextFormatter,
-        OutputFormat.JSON: JSONFormatter,
+        OutputFormat.JSON: JsonFormatter,
         OutputFormat.YAML: YAMLFormatter,
         OutputFormat.MARKDOWN: MarkdownFormatter,
         OutputFormat.CSV: CSVFormatter,

@@ -14,7 +14,7 @@ from git_streak.formatter import (
     ConsoleFormatter,
     CSVFormatter,
     FormatterOptions,
-    JSONFormatter,
+    JsonFormatter,
     MarkdownFormatter,
     OutputFormat,
     TextFormatter,
@@ -167,12 +167,12 @@ class TestConsoleFormatter:
         assert "Current Streak: 5 days" in output
 
 
-class TestJSONFormatter:
-    """Tests for JSONFormatter class."""
+class TestJsonFormatter:
+    """Tests for JsonFormatter class."""
 
     def test_format_basic(self):
         """Test basic JSON formatting."""
-        formatter = JSONFormatter()
+        formatter = JsonFormatter()
         stats = create_stats()
 
         output = formatter.format(stats)
@@ -189,7 +189,7 @@ class TestJSONFormatter:
     def test_format_compact(self):
         """Test compact JSON formatting."""
         options = FormatterOptions(compact=True)
-        formatter = JSONFormatter(options)
+        formatter = JsonFormatter(options)
         stats = create_stats()
 
         output = formatter.format(stats)
@@ -203,7 +203,7 @@ class TestJSONFormatter:
     def test_format_indent(self):
         """Test custom indent level."""
         options = FormatterOptions(indent=4)
-        formatter = JSONFormatter(options)
+        formatter = JsonFormatter(options)
         stats = create_stats()
 
         output = formatter.format(stats)
@@ -213,7 +213,7 @@ class TestJSONFormatter:
     def test_format_with_show_details(self):
         """Test formatting with show_details option."""
         options = FormatterOptions(show_details=True)
-        formatter = JSONFormatter(options)
+        formatter = JsonFormatter(options)
         stats = create_stats()
 
         output = formatter.format(stats)
@@ -227,7 +227,7 @@ class TestJSONFormatter:
     def test_format_with_show_authors(self):
         """Test formatting with show_authors option."""
         options = FormatterOptions(show_authors=True)
-        formatter = JSONFormatter(options)
+        formatter = JsonFormatter(options)
         stats = create_stats()
 
         output = formatter.format(stats)
@@ -241,7 +241,7 @@ class TestJSONFormatter:
     def test_format_with_show_calendar(self):
         """Test formatting with show_calendar option."""
         options = FormatterOptions(show_calendar=True)
-        formatter = JSONFormatter(options)
+        formatter = JsonFormatter(options)
         stats = create_stats()
 
         output = formatter.format(stats)
@@ -253,14 +253,14 @@ class TestJSONFormatter:
 
     def test_format_header_footer_empty(self):
         """Test that header and footer return empty strings."""
-        formatter = JSONFormatter()
+        formatter = JsonFormatter()
 
         assert formatter.format_header("Title") == ""
         assert formatter.format_footer() == ""
 
     def test_format_minimal_stats(self):
         """Test formatting with minimal stats."""
-        formatter = JSONFormatter()
+        formatter = JsonFormatter()
         stats = StreakStats()
 
         output = formatter.format(stats)
@@ -656,7 +656,7 @@ class TestGetFormatter:
         """Test getting JSON formatter."""
         formatter = get_formatter(OutputFormat.JSON)
 
-        assert isinstance(formatter, JSONFormatter)
+        assert isinstance(formatter, JsonFormatter)
 
     def test_get_yaml_formatter(self):
         """Test getting YAML formatter."""
@@ -681,7 +681,7 @@ class TestGetFormatter:
         options = FormatterOptions(show_details=True)
         formatter = get_formatter(OutputFormat.JSON, options)
 
-        assert isinstance(formatter, JSONFormatter)
+        assert isinstance(formatter, JsonFormatter)
         assert formatter.options.show_details is True
 
     def test_get_formatter_invalid_type(self):
@@ -875,7 +875,7 @@ class TestFormatterIntegration:
         """Test JSON output can be parsed back."""
         import json
 
-        formatter = JSONFormatter()
+        formatter = JsonFormatter()
         stats = create_stats()
 
         output = formatter.format(stats)
