@@ -64,6 +64,126 @@ class StreakInfo:
         }
 
 
+@dataclass
+class StreakStats:
+    """
+    Comprehensive statistics about a git repository's contribution streak.
+
+    This class aggregates all streak-related statistics including
+    current streak, longest streak, daily breakdown, and activity patterns.
+    """
+
+    # Core streak metrics
+    current_streak: int = 0
+    longest_streak: int = 0
+    total_days: int = 0
+    total_commits: int = 0
+    active_days: int = 0
+    average_commits_per_day: float = 0.0
+
+    # Date information
+    first_commit_date: datetime | None = None
+    last_commit_date: datetime | None = None
+    calculated_at: datetime | None = None
+
+    # Daily breakdown
+    daily_commits: dict[str, DailyCommit] | None = None
+
+    # Activity patterns
+    weekly_stats: dict[int, int] | None = None  # weekday -> count
+    hourly_stats: dict[int, int] | None = None  # hour -> count
+
+    # Author information
+    total_authors: int = 0
+    author_commits: dict[str, int] | None = None  # author -> count
+
+    # Contribution calendar
+    contribution_calendar: dict[str, int] | None = None  # date_key -> count
+
+    def __post_init__(self) -> None:
+        """Set calculated_at timestamp if not provided."""
+        if self.calculated_at is None:
+            self.calculated_at = datetime.now(timezone.utc)
+
+    @property
+    def contribution_rate(self) -> float:
+        """Calculate the rate of active days to total days."""
+        if self.total_days == 0:
+            return 0.0
+        return round(self.active_days / self.total_days, 2)
+
+    @property
+    def most_active_weekday(self) -> int | None:
+        """Get the most active day of week (0=Monday, 6=Sunday)."""
+        if not self.weekly_stats:
+            return None
+        if not self.weekly_stats or sum(self.weekly_stats.values()) == 0:
+            return None
+        return max(self.weekly_stats, key=self.weekly_stats.get)
+
+    @property
+    def most_active_hour(self) -> int | None:
+        """Get the most active hour of day (0-23)."""
+        if not self.hourly_stats:
+            return None
+        if not self.hourly_stats or sum(self.hourly_stats.values()) == 0:
+            return None
+        return max(self.hourly_stats, key=self.hourly_stats.get)
+
+    @property
+    def weekday_names(self) -> dict[int, str]:
+        """Map weekday numbers to names."""
+        return {
+            0: "Monday",
+            1: "Tuesday",
+            2: "Wednesday",
+            3: "Thursday",
+            4: "Friday",
+            5: "Saturday",
+            6: "Sunday",
+        }
+
+    def get_most_active_weekday_name(self) -> str | None:
+        """Get the name of the most active weekday."""
+        day = self.most_active_weekday
+        if day is None:
+            return None
+        return self.weekday_names.get(day)
+
+    def to_dict(self) -> dict:
+        """Convert to dictionary for serialization."""
+        return {
+            "current_streak": self.current_streak,
+            "longest_streak": self.longest_streak,
+            "total_days": self.total_days,
+            "total_commits": self.total_commits,
+            "active_days": self.active_days,
+            "average_commits_per_day": round(self.average_commits_per_day, 2),
+            "first_commit_date": self.first_commit_date.isoformat() if self.first_commit_date else None,
+            "last_commit_date": self.last_commit_date.isoformat() if self.last_commit_date else None,
+            "calculated_at": self.calculated_at.isoformat() if self.calculated_at else None,
+            "contribution_rate": self.contribution_rate,
+            "most_active_weekday": self.most_active_weekday,
+            "most_active_weekday_name": self.get_most_active_weekday_name(),
+            "most_active_hour": self.most_active_hour,
+            "total_authors": self.total_authors,
+        }
+
+    def to_full_dict(self) -> dict:
+        """Convert to full dictionary including all statistics."""
+        return {
+            **self.to_dict(),
+            "daily_commits": {
+                date: {"count": dc.count, "authors": list(dc.authors)}
+                for date, dc in (self.daily_commits or {}).items()
+            },
+            "weekly_stats": self.weekly_stats,
+            "hourly_stats": self.hourly_stats,
+            "author_commits": self.author_commits,
+            "contribution_calendar": self.contribution_calendar,
+        }
+
+
 class StreakCalculator:
     """
     Calculator for GitHub-style contribution streaks.
@@ -289,6 +409,91 @@ class StreakCalculator:
             first_commit_date=first_date,
             last_commit_date=last_date,
             daily_commits=daily_commits,
+        )
+
+    def calculate(
+        self,
+        commits: list[Commit] | None = None,
+        today: datetime | None = None,
+        calendar_days: int = 365,
+    ) -> StreakStats:
+        """
+        Calculate comprehensive streak statistics.
+
+        This is the main aggregation method that returns a complete
+        StreakStats object with all available statistics.
+
+        Args:
+            commits: List of commits to analyze. If None, fetches from parser.
+            today: Reference date for current streak calculation. Defaults to now.
+            calendar_days: Number of days to include in contribution calendar.
+
+        Returns:
+            StreakStats with all calculated statistics.
+        """
+        if commits is None:
+            commits = self._parser.parse_commits()
+
+        daily_commits = self._get_daily_commits(commits)
+
+        # Calculate date range
+        if daily_commits:
+            sorted_dates = sorted(daily_commits.keys())
+            first_date = datetime.strptime(sorted_dates[0], "%Y-%m-%d").replace(
+                tzinfo=timezone.utc
+            )
+            last_date = datetime.strptime(sorted_dates[-1], "%Y-%m-%d").replace(
+                tzinfo=timezone.utc
+            )
+            total_days = (last_date - first_date).days + 1
+            active_days = len(daily_commits)
+        else:
+            first_date = None
+            last_date = None
+            total_days = 0
+            active_days = 0
+
+        # Calculate total commits
+        total_commits = len(commits)
+
+        # Calculate average commits per day
+        avg_commits = total_commits / active_days if active_days > 0 else 0.0
+
+        # Collect author information
+        author_commits: dict[str, int] = {}
+        for commit in commits:
+            author_name = commit.author.name
+            author_commits[author_name] = author_commits.get(author_name, 0) + 1
+
+        total_authors = len(author_commits)
+
+        # Get activity patterns
+        weekly_stats = self.get_weekly_stats(commits)
+        hourly_stats = self.get_hourly_stats(commits)
+
+        # Get contribution calendar
+        contribution_calendar = self.get_contribution_calendar(commits, days=calendar_days)
+
+        # Determine reference date
+        if today is None:
+            today = datetime.now(timezone.utc)
+
+        return StreakStats(
+            current_streak=self.get_current_streak(commits, today),
+            longest_streak=self.get_longest_streak(commits),
+            total_days=total_days,
+            total_commits=total_commits,
+            active_days=active_days,
+            average_commits_per_day=avg_commits,
+            first_commit_date=first_date,
+            last_commit_date=last_date,
+            calculated_at=datetime.now(timezone.utc),
+            daily_commits=daily_commits,
+            weekly_stats=weekly_stats,
+            hourly_stats=hourly_stats,
+            total_authors=total_authors,
+            author_commits=author_commits,
+            contribution_calendar=contribution_calendar,
         )
 
     def get_contribution_calendar(

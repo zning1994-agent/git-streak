@@ -12,6 +12,7 @@ from git_streak.streak import (
     DailyCommit,
     StreakCalculator,
     StreakInfo,
+    StreakStats,
 )
 
 
@@ -387,3 +388,238 @@ class TestStreakCalculatorEdgeCases:
 
         streak = calculator.get_current_streak(commits, today)
         assert streak == 2
+
+
+class TestStreakStats:
+    """Tests for StreakStats class."""
+
+    def test_streak_stats_default_values(self):
+        """Test default values for StreakStats."""
+        stats = StreakStats()
+
+        assert stats.current_streak == 0
+        assert stats.longest_streak == 0
+        assert stats.total_days == 0
+        assert stats.total_commits == 0
+        assert stats.active_days == 0
+        assert stats.average_commits_per_day == 0.0
+        assert stats.total_authors == 0
+        assert stats.calculated_at is not None
+
+    def test_streak_stats_contribution_rate(self):
+        """Test contribution rate calculation."""
+        stats = StreakStats(total_days=100, active_days=50)
+        assert stats.contribution_rate == 0.5
+
+        stats_empty = StreakStats()
+        assert stats_empty.contribution_rate == 0.0
+
+    def test_streak_stats_most_active_weekday(self):
+        """Test most active weekday property."""
+        stats = StreakStats(weekly_stats={0: 5, 1: 10, 2: 3})
+        assert stats.most_active_weekday == 1  # Tuesday
+
+        stats_empty = StreakStats()
+        assert stats_empty.most_active_weekday is None
+
+    def test_streak_stats_most_active_hour(self):
+        """Test most active hour property."""
+        stats = StreakStats(hourly_stats={9: 20, 14: 15, 10: 8})
+        assert stats.most_active_hour == 9
+
+        stats_empty = StreakStats()
+        assert stats_empty.most_active_hour is None
+
+    def test_streak_stats_get_most_active_weekday_name(self):
+        """Test getting weekday name."""
+        stats = StreakStats(weekly_stats={0: 5, 1: 10})
+        assert stats.get_most_active_weekday_name() == "Tuesday"
+
+        stats_empty = StreakStats()
+        assert stats_empty.get_most_active_weekday_name() is None
+
+    def test_streak_stats_to_dict(self):
+        """Test to_dict method."""
+        stats = StreakStats(
+            current_streak=5,
+            longest_streak=10,
+            total_days=30,
+            total_commits=50,
+            active_days=15,
+            average_commits_per_day=3.33,
+        )
+
+        data = stats.to_dict()
+        assert data["current_streak"] == 5
+        assert data["longest_streak"] == 10
+        assert data["total_days"] == 30
+        assert data["total_commits"] == 50
+        assert data["active_days"] == 15
+        assert data["contribution_rate"] == 0.5
+        assert data["most_active_weekday_name"] is None
+
+    def test_streak_stats_to_full_dict(self):
+        """Test to_full_dict includes all data."""
+        daily = {
+            "2024-01-15": DailyCommit(
+                date=datetime(2024, 1, 15, tzinfo=timezone.utc),
+                count=3,
+                authors={"Alice"},
+            )
+        }
+        stats = StreakStats(
+            daily_commits=daily,
+            weekly_stats={0: 3},
+            hourly_stats={10: 3},
+            author_commits={"Alice": 3},
+            contribution_calendar={"2024-01-15": 3},
+        )
+
+        full = stats.to_full_dict()
+        assert "2024-01-15" in full["daily_commits"]
+        assert full["weekly_stats"] == {0: 3}
+        assert full["hourly_stats"] == {10: 3}
+
+
+class TestStreakCalculatorCalculate:
+    """Tests for StreakCalculator.calculate method."""
+
+    @pytest.fixture
+    def calculator(self, git_repo):
+        """Create calculator for testing."""
+        repo = Repository(git_repo)
+        parser = CommitHistoryParser(repo)
+        return StreakCalculator(parser)
+
+    def test_calculate_basic(self, calculator):
+        """Test basic calculate functionality."""
+        today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        commits = [
+            create_commit(today, "Today 1"),
+            create_commit(today, "Today 2"),
+            create_commit(today - timedelta(days=1), "Yesterday"),
+            create_commit(today - timedelta(days=2), "2 days ago"),
+        ]
+
+        stats = calculator.calculate(commits, today)
+
+        assert stats.current_streak == 3
+        assert stats.longest_streak == 3
+        assert stats.total_commits == 4
+        assert stats.active_days == 3
+        assert stats.average_commits_per_day == pytest.approx(1.33, rel=0.1)
+
+    def test_calculate_with_multiple_authors(self, calculator):
+        """Test calculate with multiple authors."""
+        today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+
+        def create_commit_with_author(date: datetime, author_name: str, message: str) -> Commit:
+            return Commit(
+                hash="abc123",
+                short_hash="abc",
+                author=Author(name=author_name, email=f"{author_name.lower()}@example.com"),
+                date=date,
+                message=message,
+            )
+
+        commits = [
+            create_commit_with_author(today, "Alice", "Alice commit 1"),
+            create_commit_with_author(today, "Alice", "Alice commit 2"),
+            create_commit_with_author(today, "Bob", "Bob commit 1"),
+        ]
+
+        stats = calculator.calculate(commits, today)
+
+        assert stats.total_authors == 2
+        assert stats.author_commits["Alice"] == 2
+        assert stats.author_commits["Bob"] == 1
+
+    def test_calculate_empty_commits(self, calculator):
+        """Test calculate with empty commit list."""
+        stats = calculator.calculate([])
+
+        assert stats.current_streak == 0
+        assert stats.longest_streak == 0
+        assert stats.total_commits == 0
+        assert stats.active_days == 0
+        assert stats.total_authors == 0
+        assert stats.weekly_stats is not None
+        assert stats.hourly_stats is not None
+        assert stats.contribution_calendar is not None
+
+    def test_calculate_weekly_stats(self, calculator):
+        """Test calculate includes weekly stats."""
+        today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        monday = today - timedelta(days=today.weekday())
+
+        commits = [
+            create_commit(monday, "Monday 1"),
+            create_commit(monday, "Monday 2"),
+            create_commit(monday + timedelta(days=1), "Tuesday"),
+        ]
+
+        stats = calculator.calculate(commits, today)
+
+        assert stats.weekly_stats is not None
+        assert stats.weekly_stats[0] == 2  # Monday
+        assert stats.weekly_stats[1] == 1  # Tuesday
+
+    def test_calculate_hourly_stats(self, calculator):
+        """Test calculate includes hourly stats."""
+        now = datetime.now(timezone.utc)
+        commits = [
+            create_commit(now.replace(hour=9), "9 AM"),
+            create_commit(now.replace(hour=9), "9 AM 2"),
+            create_commit(now.replace(hour=14), "2 PM"),
+        ]
+
+        stats = calculator.calculate(commits, now)
+
+        assert stats.hourly_stats is not None
+        assert stats.hourly_stats[9] == 2
+        assert stats.hourly_stats[14] == 1
+
+    def test_calculate_contribution_calendar(self, calculator):
+        """Test calculate includes contribution calendar."""
+        today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        commits = [
+            create_commit(today, "Today"),
+            create_commit(today - timedelta(days=1), "Yesterday"),
+        ]
+
+        stats = calculator.calculate(commits, today, calendar_days=7)
+
+        assert stats.contribution_calendar is not None
+        assert len(stats.contribution_calendar) == 7
+        today_key = today.strftime("%Y-%m-%d")
+        assert stats.contribution_calendar[today_key] == 1
+
+    def test_calculate_date_range(self, calculator):
+        """Test calculate includes date range information."""
+        today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        commits = [
+            create_commit(today, "Today"),
+            create_commit(today - timedelta(days=30), "30 days ago"),
+        ]
+
+        stats = calculator.calculate(commits, today)
+
+        assert stats.first_commit_date is not None
+        assert stats.last_commit_date is not None
+        assert stats.total_days >= 31
+
+    def test_calculate_returns_streak_stats_type(self, calculator):
+        """Test calculate returns StreakStats instance."""
+        stats = calculator.calculate([])
+
+        assert isinstance(stats, StreakStats)
+        assert isinstance(stats.calculated_at, datetime)
+
+    def test_calculate_with_custom_calendar_days(self, calculator):
+        """Test calculate respects calendar_days parameter."""
+        today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        commits = [create_commit(today, "Today")]
+
+        stats = calculator.calculate(commits, today, calendar_days=30)
+
+        assert len(stats.contribution_calendar) == 30

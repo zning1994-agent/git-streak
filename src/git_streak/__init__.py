@@ -46,6 +46,7 @@ from git_streak.streak import (
     DailyCommit,
     StreakCalculator,
     StreakInfo,
+    StreakStats,
 )
 
 __all__ = [
@@ -77,4 +78,5 @@ __all__ = [
     "DailyCommit",
     "StreakCalculator",
     "StreakInfo",
+    "StreakStats",
 ]
