@@ -22,6 +22,10 @@ class ScannerError(Exception):
     pass
 
 
+# Alias for ScannerError
+ScanError = ScannerError
+
+
 class ScanAbortedError(ScannerError):
     """Raised when scanning is aborted by user."""
     pass

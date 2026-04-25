@@ -64,6 +64,26 @@ from git_streak.formatter import (
     get_formatter,
 )
 
+# Scanner module
+from git_streak.scanner import (
+    RepositoryScanResult,
+    RepositoryScanner,
+    ScanAbortedError,
+    ScanError,
+    ScanOptions,
+    ScanSummary,
+    find_immediate_repositories,
+    scan_for_repositories,
+)
+
+# Aggregator module
+from git_streak.aggregator import (
+    AggregatedStats,
+    RepoStats,
+    StatsAggregator,
+    aggregate_repositories,
+)
+
 # CLI module
 from git_streak.cli import cli
 
@@ -109,6 +129,20 @@ __all__ = [
     "TextFormatter",
     "YAMLFormatter",
     "get_formatter",
+    # Scanner
+    "RepositoryScanResult",
+    "RepositoryScanner",
+    "ScanAbortedError",
+    "ScanError",
+    "ScanOptions",
+    "ScanSummary",
+    "find_immediate_repositories",
+    "scan_for_repositories",
+    # Aggregator
+    "AggregatedStats",
+    "RepoStats",
+    "StatsAggregator",
+    "aggregate_repositories",
     # CLI
     "cli",
 ]
