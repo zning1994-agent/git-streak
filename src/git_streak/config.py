@@ -10,36 +10,73 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, Iterator
 
 import yaml
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
-@dataclass
-class ConfigModel:
-    """Configuration data model."""
 
-    # Repository settings
-    exclude_branches: list[str] = field(default_factory=list)
-    exclude_paths: list[str] = field(default_factory=list)
+# Configuration file names to search for
+CONFIG_FILE_NAMES = (".gitstreak.yaml", ".gitstreak.yml")
 
-    # Output settings
-    default_format: str = "rich"
-    days_range: int = 365
-    no_color: bool = False
 
-    # Multi-repository settings
-    scan_recursive: bool = False
+def search_config_file(start_path: str | Path | None = None) -> Path | None:
+    """
+    Search for configuration file by traversing up the directory tree.
 
-    # Logging settings
-    verbose: bool = False
+    The search starts from start_path (defaults to current working directory)
+    and traverses upward until a config file is found or the root is reached.
+
+    Args:
+        start_path: Starting directory for the search. Defaults to cwd.
+
+    Returns:
+        Path to the found configuration file, or None if not found.
+    """
+    if start_path is None:
+        start_path = Path.cwd()
+    else:
+        start_path = Path(start_path).resolve()
+
+    # Search from start_path upwards to root
+    current = start_path
+    while True:
+        for config_name in CONFIG_FILE_NAMES:
+            config_path = current / config_name
+            if config_path.is_file():
+                return config_path
+
+        # Move to parent directory
+        parent = current.parent
+        if parent == current:
+            # Reached root (parent equals current means we're at root)
+            break
+        current = parent
+
+    return None
+
+
+def get_config_search_paths() -> list[Path]:
+    """
+    Get a list of paths where configuration files should be searched.
+
+    Returns:
+        List of directory paths to search for configuration files.
+    """
+    paths = [Path.cwd()]
+
+    # Add home directory if different from cwd
+    home = Path.home()
+    if home not in paths:
+        paths.append(home)
+
+    return paths
 
 
 class ConfigLoader:
     """Loads and manages git-streak configuration from YAML files."""
-
-    CONFIG_FILE_NAME = ".gitstreak.yaml"
-    CONFIG_FILE_ALT = ".gitstreak.yml"
 
     def __init__(self, config_path: str | Path | None = None):
         """
@@ -49,30 +86,88 @@ class ConfigLoader:
             config_path: Optional explicit path to config file.
                         If not provided, searches in standard locations.
         """
-        self._config_path = config_path
+        self._explicit_path: Path | None = None
+        if config_path is not None:
+            self._explicit_path = Path(config_path)
         self._config: ConfigModel | None = None
 
     @property
+    def explicit_path(self) -> Path | None:
+        """Get the explicitly configured path."""
+        return self._explicit_path
+
+    @property
+    def auto_search_path(self) -> Path | None:
+        """
+        Get the auto-discovered config file path.
+
+        Searches from current working directory upwards to find
+        .gitstreak.yaml or .gitstreak.yml configuration file.
+
+        Returns:
+            Path to the found configuration file, or None.
+        """
+        return search_config_file()
+
+    @property
     def config_path(self) -> Path | None:
-        """Get the resolved config file path."""
-        if self._config_path:
-            return Path(self._config_path)
+        """
+        Get the resolved config file path.
 
-        # Search in standard locations
-        search_paths = [
-            Path.cwd(),
-            Path.home(),
-        ]
+        Priority:
+        1. Explicit path (if provided during initialization)
+        2. Auto-discovered path (searching from cwd upwards)
 
-        for path in search_paths:
-            config_file = path / self.CONFIG_FILE_NAME
-            if config_file.exists():
-                return config_file
-            config_file_alt = path / self.CONFIG_FILE_ALT
-            if config_file_alt.exists():
-                return config_file_alt
+        Returns:
+            Path to the configuration file, or None.
+        """
+        if self._explicit_path is not None:
+            return self._explicit_path
+        return self.auto_search_path
 
-        return None
+    def discover_configs(
+        self,
+        max_depth: int = 5,
+    ) -> list[dict[str, Any]]:
+        """
+        Discover all configuration files from cwd up to root.
+
+        This method finds all .gitstreak.yaml/yml files in the
+        directory hierarchy from current working directory up to root.
+        Each configuration can inherit/override from parent directories.
+
+        Args:
+            max_depth: Maximum number of directories to traverse.
+
+        Returns:
+            List of configuration dictionaries, ordered from root to cwd.
+            Earlier configs have lower priority (can be overridden).
+        """
+        configs: list[dict[str, Any]] = []
+
+        current = Path.cwd()
+        depth = 0
+
+        while depth < max_depth:
+            for config_name in CONFIG_FILE_NAMES:
+                config_file = current / config_name
+                if config_file.is_file():
+                    try:
+                        with open(config_file, "r", encoding="utf-8") as f:
+                            data = yaml.safe_load(f)
+                            if data:
+                                configs.append(data)
+                    except (yaml.YAMLError, OSError):
+                        continue
+                    break
+
+            parent = current.parent
+            if parent == current:
+                break
+            current = parent
+            depth += 1
+
+        return configs
 
     def load(self, override_path: str | Path | None = None) -> ConfigModel:
         """
@@ -85,21 +180,38 @@ class ConfigLoader:
             ConfigModel instance with loaded configuration.
 
         Raises:
-            FileNotFoundError: If config file is not found.
+            FileNotFoundError: If explicit config file is not found.
             yaml.YAMLError: If YAML parsing fails.
         """
-        config_path = override_path or self._config_path
+        config_path = override_path or self._explicit_path
 
         if config_path:
             path = Path(config_path)
-        else:
-            path = self.config_path
+            if path.exists():
+                return self._load_from_path(path)
+            elif override_path or self._explicit_path:
+                # Only raise error if explicitly requested
+                raise FileNotFoundError(f"Config file not found: {path}")
 
-        if path is None or not path.exists():
-            # Return default config if no file found
-            self._config = ConfigModel()
-            return self._config
+        # Try auto-discovery
+        auto_path = self.auto_search_path
+        if auto_path is not None:
+            return self._load_from_path(auto_path)
 
+        # Return default config if no file found
+        self._config = ConfigModel()
+        return self._config
+
+    def _load_from_path(self, path: Path) -> ConfigModel:
+        """
+        Load configuration from a specific file path.
+
+        Args:
+            path: Path to the configuration file.
+
+        Returns:
+            ConfigModel instance with loaded configuration.
+        """
         with open(path, "r", encoding="utf-8") as f:
             data = yaml.safe_load(f) or {}
 
