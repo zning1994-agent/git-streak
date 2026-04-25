@@ -7,3 +7,46 @@ and calculating GitHub-style contribution statistics.
 
 __version__ = "0.1.0"
 __author__ = "git-streak contributors"
+
+# Configuration module
+from git_streak.config import (
+    CONFIG_FILE_NAMES,
+    ConfigLoader,
+    ConfigModel,
+    get_config_search_paths,
+    load_config,
+    search_config_file,
+)
+
+# Repository module
+from git_streak.repository import (
+    GIT_DIR,
+    InvalidPathError,
+    NotARepositoryError,
+    Repository,
+    RepositoryError,
+    RepositoryInfo,
+    find_repository_root,
+    get_repository,
+    is_git_repository,
+)
+
+__all__ = [
+    # Configuration
+    "CONFIG_FILE_NAMES",
+    "ConfigLoader",
+    "ConfigModel",
+    "get_config_search_paths",
+    "load_config",
+    "search_config_file",
+    # Repository
+    "GIT_DIR",
+    "InvalidPathError",
+    "NotARepositoryError",
+    "Repository",
+    "RepositoryError",
+    "RepositoryInfo",
+    "find_repository_root",
+    "get_repository",
+    "is_git_repository",
+]

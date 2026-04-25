@@ -3,6 +3,7 @@ Test fixtures for git-streak tests.
 """
 
 import os
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -14,6 +15,40 @@ def temp_dir():
     """Create a temporary directory for tests."""
     with tempfile.TemporaryDirectory() as tmpdir:
         yield Path(tmpdir)
+
+
+@pytest.fixture
+def git_repo(temp_dir):
+    """Create a temporary git repository for tests."""
+    repo_path = temp_dir / "test_repo"
+    repo_path.mkdir()
+
+    # Initialize git repository
+    subprocess.run(["git", "init"], cwd=repo_path, capture_output=True)
+
+    # Configure git user for commits
+    subprocess.run(
+        ["git", "config", "user.email", "test@example.com"],
+        cwd=repo_path,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["git", "config", "user.name", "Test User"],
+        cwd=repo_path,
+        capture_output=True,
+    )
+
+    # Create initial commit
+    readme = repo_path / "README.md"
+    readme.write_text("# Test Repository")
+    subprocess.run(["git", "add", "."], cwd=repo_path, capture_output=True)
+    subprocess.run(
+        ["git", "commit", "-m", "Initial commit"],
+        cwd=repo_path,
+        capture_output=True,
+    )
+
+    yield repo_path
 
 
 @pytest.fixture
