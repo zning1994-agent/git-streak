@@ -64,6 +64,9 @@ from git_streak.formatter import (
     get_formatter,
 )
 
+# CLI module
+from git_streak.cli import cli
+
 __all__ = [
     # Configuration
     "CONFIG_FILE_NAMES",
@@ -106,4 +109,11 @@ __all__ = [
     "TextFormatter",
     "YAMLFormatter",
     "get_formatter",
+    # CLI
+    "cli",
 ]
+
+
+def main() -> None:
+    """Entry point for the CLI."""
+    cli()
