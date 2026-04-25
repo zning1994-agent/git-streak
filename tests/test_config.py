@@ -19,6 +19,56 @@ from git_streak.config import (
 )
 
 
+class TestConfigModel:
+    """Tests for ConfigModel data class."""
+
+    def test_default_values(self):
+        """Test default configuration values."""
+        config = ConfigModel()
+        assert config.exclude_branches == []
+        assert config.exclude_paths == []
+        assert config.default_format == "rich"
+        assert config.days_range == 365
+        assert config.no_color is False
+        assert config.scan_recursive is False
+        assert config.verbose is False
+
+    def test_custom_values(self):
+        """Test custom configuration values."""
+        config = ConfigModel(
+            exclude_branches=["main", "develop"],
+            exclude_paths=["*.lock"],
+            default_format="json",
+            days_range=90,
+            no_color=True,
+            scan_recursive=True,
+            verbose=True,
+        )
+        assert config.exclude_branches == ["main", "develop"]
+        assert config.exclude_paths == ["*.lock"]
+        assert config.default_format == "json"
+        assert config.days_range == 90
+        assert config.no_color is True
+        assert config.scan_recursive is True
+        assert config.verbose is True
+
+    def test_partial_custom_values(self):
+        """Test partial custom values use defaults for rest."""
+        config = ConfigModel(days_range=30)
+        assert config.days_range == 30
+        assert config.default_format == "rich"
+        assert config.exclude_branches == []
+
+    def test_empty_lists_are_valid(self):
+        """Test empty lists are accepted as valid values."""
+        config = ConfigModel(
+            exclude_branches=[],
+            exclude_paths=[],
+        )
+        assert config.exclude_branches == []
+        assert config.exclude_paths == []
+
+
 class TestSearchConfigFile:
     """Tests for the search_config_file function."""
 
@@ -324,3 +374,235 @@ class TestConfigLoaderLoad:
             assert config.exclude_branches == []
         finally:
             os.chdir(original_cwd)
+
+    def test_load_explicit_not_exists_no_error(self, temp_dir):
+        """Test loading from non-existent explicit path returns defaults."""
+        original_cwd = Path.cwd()
+        try:
+            os.chdir(temp_dir)
+            loader = ConfigLoader(temp_dir / "nonexistent.yaml")
+            config = loader.load()
+            # Should return defaults, not raise
+            assert config.days_range == 365
+        finally:
+            os.chdir(original_cwd)
+
+    def test_load_empty_yaml_file(self, temp_dir):
+        """Test loading empty YAML file returns defaults."""
+        empty_file = temp_dir / ".gitstreak.yaml"
+        empty_file.write_text("", encoding="utf-8")
+
+        loader = ConfigLoader(empty_file)
+        config = loader.load()
+
+        assert config.exclude_branches == []
+        assert config.exclude_paths == []
+
+    def test_load_yaml_with_only_comments(self, temp_dir):
+        """Test loading YAML with only comments returns defaults."""
+        comment_file = temp_dir / ".gitstreak.yaml"
+        comment_file.write_text("# This is a comment\n# Another comment", encoding="utf-8")
+
+        loader = ConfigLoader(comment_file)
+        config = loader.load()
+
+        assert config.exclude_branches == []
+        assert config.days_range == 365
+
+    def test_load_invalid_yaml_raises(self, temp_dir):
+        """Test loading invalid YAML raises YAMLError."""
+        invalid_file = temp_dir / ".gitstreak.yaml"
+        invalid_file.write_text("key: [unclosed", encoding="utf-8")
+
+        loader = ConfigLoader(invalid_file)
+        with pytest.raises(yaml.YAMLError):
+            loader.load()
+
+
+class TestConfigLoaderExclusionHelpers:
+    """Tests for ConfigLoader exclusion helper methods."""
+
+    def test_get_excluded_branches(self, config_file):
+        """Test get_excluded_branches returns set."""
+        loader = ConfigLoader(config_file)
+        loader.load()
+
+        branches = loader.get_excluded_branches()
+        assert isinstance(branches, set)
+        assert "main" in branches
+        assert "master" in branches
+        assert "develop" in branches
+
+    def test_get_excluded_paths(self, config_file):
+        """Test get_excluded_paths returns set."""
+        loader = ConfigLoader(config_file)
+        loader.load()
+
+        paths = loader.get_excluded_paths()
+        assert isinstance(paths, set)
+        assert "*.lock" in paths
+        assert "*.min.js" in paths
+        assert "dist/" in paths
+
+    def test_should_exclude_branch_true(self, config_file):
+        """Test should_exclude_branch returns True for excluded."""
+        loader = ConfigLoader(config_file)
+        loader.load()
+
+        assert loader.should_exclude_branch("main") is True
+        assert loader.should_exclude_branch("master") is True
+        assert loader.should_exclude_branch("develop") is True
+
+    def test_should_exclude_branch_false(self, config_file):
+        """Test should_exclude_branch returns False for allowed."""
+        loader = ConfigLoader(config_file)
+        loader.load()
+
+        assert loader.should_exclude_branch("feature/new-feature") is False
+        assert loader.should_exclude_branch("bugfix/issue-123") is False
+
+    def test_should_exclude_path_true(self, config_file):
+        """Test should_exclude_path returns True for excluded."""
+        loader = ConfigLoader(config_file)
+        loader.load()
+
+        assert loader.should_exclude_path("package-lock.json") is True
+        assert loader.should_exclude_path("bundle.min.js") is True
+        assert loader.should_exclude_path("dist/build.js") is True
+
+    def test_should_exclude_path_false(self, config_file):
+        """Test should_exclude_path returns False for allowed."""
+        loader = ConfigLoader(config_file)
+        loader.load()
+
+        assert loader.should_exclude_path("src/main.py") is False
+        assert loader.should_exclude_path("tests/test_core.py") is False
+
+    def test_exclusion_with_empty_config(self, temp_dir):
+        """Test exclusion helpers with empty/ default config."""
+        loader = ConfigLoader()
+        loader.load()
+
+        assert loader.should_exclude_branch("main") is False
+        assert loader.should_exclude_path("*.lock") is False
+
+
+class TestConfigLoaderConfigProperty:
+    """Tests for ConfigLoader.config property."""
+
+    def test_config_property_after_load(self, config_file):
+        """Test config property returns loaded config."""
+        loader = ConfigLoader(config_file)
+        loader.load()
+
+        config = loader.config
+        assert isinstance(config, ConfigModel)
+        assert config.days_range == 90
+
+    def test_config_property_raises_before_load(self):
+        """Test config property raises RuntimeError before load."""
+        loader = ConfigLoader()
+        with pytest.raises(RuntimeError, match="not loaded"):
+            _ = loader.config
+
+    def test_config_property_returns_same_instance(self, config_file):
+        """Test config property returns same instance on multiple calls."""
+        loader = ConfigLoader(config_file)
+        loader.load()
+
+        config1 = loader.config
+        config2 = loader.config
+        assert config1 is config2
+
+
+class TestLoadConfigFunction:
+    """Tests for the convenience load_config function."""
+
+    def test_load_config_no_args(self):
+        """Test load_config with no arguments returns defaults."""
+        config = load_config()
+        assert isinstance(config, ConfigModel)
+        assert config.days_range == 365
+
+    def test_load_config_with_path(self, config_file):
+        """Test load_config with explicit path."""
+        config = load_config(config_file)
+        assert config.days_range == 90
+        assert "main" in config.exclude_branches
+
+    def test_load_config_returns_config_model(self):
+        """Test load_config returns ConfigModel instance."""
+        config = load_config()
+        assert type(config).__name__ == "ConfigModel"
+
+    def test_load_config_nonexistent_path_returns_defaults(self, temp_dir):
+        """Test load_config with non-existent path returns defaults."""
+        config = load_config(temp_dir / "nonexistent.yaml")
+        assert config.days_range == 365
+
+
+class TestCommaSeparatedValues:
+    """Tests for comma-separated values parsing."""
+
+    def test_comma_separated_branches(self, comma_separated_config_file):
+        """Test parsing comma-separated branch list."""
+        loader = ConfigLoader(comma_separated_config_file)
+        config = loader.load()
+
+        assert config.exclude_branches == ["main", "master", "develop"]
+
+    def test_comma_separated_paths(self, comma_separated_config_file):
+        """Test parsing comma-separated paths list."""
+        loader = ConfigLoader(comma_separated_config_file)
+        config = loader.load()
+
+        assert config.exclude_paths == ["*.lock", "*.min.js"]
+
+    def test_mixed_spaces_in_comma_separated(self, temp_dir):
+        """Test handling of extra spaces in comma-separated values."""
+        config_file = temp_dir / ".gitstreak.yaml"
+        config_file.write_text(
+            "exclude_branches: main,  master , develop",
+            encoding="utf-8"
+        )
+
+        loader = ConfigLoader(config_file)
+        config = loader.load()
+
+        assert config.exclude_branches == ["main", "master", "develop"]
+
+    def test_empty_values_in_comma_separated(self, temp_dir):
+        """Test handling of empty values in comma-separated list."""
+        config_file = temp_dir / ".gitstreak.yaml"
+        config_file.write_text(
+            "exclude_branches: main,,master",
+            encoding="utf-8"
+        )
+
+        loader = ConfigLoader(config_file)
+        config = loader.load()
+
+        assert config.exclude_branches == ["main", "master"]
+
+
+class TestPathTypes:
+    """Tests for different path type handling."""
+
+    def test_string_path(self, config_file):
+        """Test loading with string path."""
+        loader = ConfigLoader(str(config_file))
+        config = loader.load()
+        assert config.days_range == 90
+
+    def test_path_object(self, config_file):
+        """Test loading with Path object."""
+        loader = ConfigLoader(config_file)
+        config = loader.load()
+        assert config.days_range == 90
+
+    def test_nonexistent_string_path(self, temp_dir):
+        """Test loading with string path to non-existent file."""
+        loader = ConfigLoader(str(temp_dir / "nonexistent.yaml"))
+        config = loader.load()
+        # Should return defaults
+        assert config.days_range == 365
