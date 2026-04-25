@@ -31,6 +31,16 @@ from git_streak.repository import (
     is_git_repository,
 )
 
+# History module
+from git_streak.history import (
+    Author,
+    BranchFilter,
+    Commit,
+    CommitOrder,
+    CommitStats,
+    CommitHistoryParser,
+)
+
 __all__ = [
     # Configuration
     "CONFIG_FILE_NAMES",
@@ -49,4 +59,11 @@ __all__ = [
     "find_repository_root",
     "get_repository",
     "is_git_repository",
+    # History
+    "Author",
+    "BranchFilter",
+    "Commit",
+    "CommitOrder",
+    "CommitStats",
+    "CommitHistoryParser",
 ]
