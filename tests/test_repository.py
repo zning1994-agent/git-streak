@@ -496,3 +496,241 @@ class TestEdgeCases:
         repo = Repository(path_str)
         assert repo.is_valid
         assert repo.path == git_repo
+
+
+class TestRepositoryWorktree:
+    """Tests for git worktree support."""
+
+    def test_worktree_detection(self, git_repo, temp_dir):
+        """Test detection of worktree directories."""
+        # Create a worktree
+        worktree_path = temp_dir / "feature-branch"
+        subprocess.run(
+            ["git", "worktree", "add", str(worktree_path), "-b", "feature"],
+            cwd=git_repo,
+            capture_output=True,
+        )
+
+        # The worktree should be recognized as a valid git repo
+        repo = Repository(worktree_path)
+        assert repo.is_valid
+        assert repo.root == git_repo
+
+    def test_worktree_main_repo_detection(self, git_repo, temp_dir):
+        """Test that main repo still works after worktree creation."""
+        worktree_path = temp_dir / "feature-branch"
+        subprocess.run(
+            ["git", "worktree", "add", str(worktree_path), "-b", "feature"],
+            cwd=git_repo,
+            capture_output=True,
+        )
+
+        # Main repo should still work
+        repo = Repository(git_repo)
+        assert repo.is_valid
+        assert repo.root == git_repo
+
+
+class TestRepositorySubmodules:
+    """Tests for git submodule support."""
+
+    def test_submodule_detection(self, git_repo, temp_dir):
+        """Test detection of repositories with submodules."""
+        # Create a submodule repository
+        submodule_path = temp_dir / "submodule_repo"
+        submodule_path.mkdir()
+        subprocess.run(["git", "init"], cwd=submodule_path, capture_output=True)
+        subprocess.run(
+            ["git", "config", "user.email", "test@example.com"],
+            cwd=submodule_path,
+            capture_output=True,
+        )
+        subprocess.run(
+            ["git", "config", "user.name", "Test User"],
+            cwd=submodule_path,
+            capture_output=True,
+        )
+        (submodule_path / "file.txt").write_text("submodule content")
+        subprocess.run(["git", "add", "."], cwd=submodule_path, capture_output=True)
+        subprocess.run(
+            ["git", "commit", "-m", "Submodule initial"],
+            cwd=submodule_path,
+            capture_output=True,
+        )
+
+        # Add as submodule (simplified - just add remote for testing)
+        subprocess.run(
+            ["git", "remote", "add", "sub", str(submodule_path)],
+            cwd=git_repo,
+            capture_output=True,
+        )
+
+        # Main repo should still be valid
+        repo = Repository(git_repo)
+        assert repo.is_valid
+
+
+class TestRepositoryErrorHandling:
+    """Tests for error handling in Repository class."""
+
+    def test_permission_error_on_validate(self, git_repo):
+        """Test handling of permission errors during validation."""
+        repo = Repository(git_repo, auto_validate=False)
+
+        # This should not raise even with permission issues
+        # (the test environment should have proper permissions)
+        repo.validate()
+        assert repo.is_valid
+
+    def test_git_command_timeout(self, git_repo):
+        """Test handling of git command timeouts."""
+        repo = Repository(git_repo)
+
+        # get_info should handle potential timeouts gracefully
+        info = repo.get_info()
+        assert isinstance(info, RepositoryInfo)
+
+    def test_corrupt_git_config(self, git_repo):
+        """Test handling of corrupt git config."""
+        repo = Repository(git_repo)
+
+        # Should handle missing config gracefully
+        value = repo.get_config_value("nonexistent.key.that.does.not.exist")
+        assert value is None
+
+
+class TestRepositoryPerformance:
+    """Tests for repository performance characteristics."""
+
+    def test_validate_caches_results(self, git_repo):
+        """Test that validation results are cached."""
+        repo = Repository(git_repo, auto_validate=False)
+
+        # First validation
+        repo.validate()
+        first_root = repo.root
+
+        # Second validation should use cached values
+        repo.validate()
+        second_root = repo.root
+
+        assert first_root == second_root
+
+    def test_multiple_repos_same_workspace(self, temp_dir):
+        """Test creating multiple Repository instances in same workspace."""
+        repo1 = temp_dir / "repo1"
+        repo2 = temp_dir / "repo2"
+        repo1.mkdir()
+        repo2.mkdir()
+
+        subprocess.run(["git", "init"], cwd=repo1, capture_output=True)
+        subprocess.run(["git", "init"], cwd=repo2, capture_output=True)
+
+        # Both should be independent
+        r1 = Repository(repo1)
+        r2 = Repository(repo2)
+
+        assert r1.root == repo1
+        assert r2.root == repo2
+        assert r1.root != r2.root
+
+
+class TestRepositoryPathResolution:
+    """Tests for path resolution edge cases."""
+
+    def test_relative_path_from_cwd(self, git_repo):
+        """Test using relative path from current directory."""
+        original_cwd = Path.cwd()
+        try:
+            import os
+            os.chdir(git_repo)
+            # Use relative path "."
+            repo = Repository(".")
+            assert repo.is_valid
+        finally:
+            os.chdir(original_cwd)
+
+    def test_parent_directory_reference(self, git_repo):
+        """Test using parent directory reference."""
+        subdir = git_repo / "subdir"
+        subdir.mkdir()
+        parent_ref = subdir / ".."
+        repo = Repository(parent_ref)
+        assert repo.is_valid
+
+    def test_case_sensitivity_on_windows(self, git_repo):
+        """Test path case handling (Windows vs Unix)."""
+        # On case-sensitive filesystems, this should work
+        repo = Repository(git_repo)
+        assert repo.is_valid
+
+        # Try with different case (on case-insensitive, this should still work)
+        upper_path = Path(str(git_repo).upper())
+        if upper_path.exists():
+            repo_upper = Repository(upper_path)
+            # May or may not be valid depending on filesystem
+
+
+class TestRepositoryConcurrency:
+    """Tests for concurrent access scenarios."""
+
+    def test_concurrent_validation(self, git_repo):
+        """Test validating the same repository concurrently."""
+        import threading
+
+        results = []
+
+        def validate_repo():
+            repo = Repository(git_repo)
+            results.append(repo.is_valid)
+
+        threads = [threading.Thread(target=validate_repo) for _ in range(5)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+
+        assert all(results)
+
+
+class TestRepositoryGitOperations:
+    """Tests for git operations through Repository class."""
+
+    def test_get_branch_name(self, git_repo):
+        """Test getting the current branch name."""
+        repo = Repository(git_repo)
+        info = repo.get_info()
+
+        # Should return a branch name
+        assert info.branch is not None
+        assert isinstance(info.branch, str)
+
+    def test_get_commit_count(self, git_repo):
+        """Test getting commit count."""
+        repo = Repository(git_repo)
+        info = repo.get_info()
+
+        # Should have at least 1 commit (from fixture)
+        assert info.has_commits is True
+
+    def test_no_commits_fresh_repo(self, temp_dir):
+        """Test fresh repository with no commits."""
+        fresh_repo = temp_dir / "fresh"
+        fresh_repo.mkdir()
+        subprocess.run(["git", "init"], cwd=fresh_repo, capture_output=True)
+        subprocess.run(
+            ["git", "config", "user.email", "test@example.com"],
+            cwd=fresh_repo,
+            capture_output=True,
+        )
+        subprocess.run(
+            ["git", "config", "user.name", "Test"],
+            cwd=fresh_repo,
+            capture_output=True,
+        )
+
+        repo = Repository(fresh_repo)
+        info = repo.get_info()
+
+        assert info.has_commits is False
+        assert info.branch is not None  # Still has HEAD

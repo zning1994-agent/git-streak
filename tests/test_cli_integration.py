@@ -58,7 +58,7 @@ class TestCLIIntegration:
                 check=True,
                 capture_output=True,
             )
-            subprocess.run.run(
+            subprocess.run(
                 ["git", "commit", "-m", "Initial commit"],
                 cwd=repo_path,
                 check=True,
