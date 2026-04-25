@@ -28,6 +28,18 @@ class OutputFormat(Enum):
     RICH = "rich"
 
 
+class OutputFormat(Enum):
+    """Supported output formats for streak statistics."""
+
+    CONSOLE = "console"
+    TEXT = "text"
+    JSON = "json"
+    YAML = "yaml"
+    MARKDOWN = "markdown"
+    CSV = "csv"
+    RICH = "rich"
+
+
 @dataclass
 class FormatterOptions:
     """Options for formatter configuration."""

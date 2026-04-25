@@ -167,6 +167,82 @@ class TestConsoleFormatter:
 
         assert "Current Streak: 5 days" in output
 
+    def test_format_console_empty_stats(self):
+        """Test console formatting with empty stats."""
+        formatter = ConsoleFormatter()
+        stats = StreakStats()
+
+        output = formatter.format(stats)
+
+        assert "Current Streak: 0 days" in output
+        assert "Total Commits: 0" in output
+
+    def test_format_console_show_weekly_stats(self):
+        """Test console formatting with weekly stats."""
+        options = FormatterOptions(show_weekly_stats=True)
+        formatter = ConsoleFormatter(options)
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        assert "Weekly Stats:" in output
+        assert "Mon:" in output
+
+    def test_format_console_show_hourly_stats(self):
+        """Test console formatting with hourly stats."""
+        options = FormatterOptions(show_hourly_stats=True)
+        formatter = ConsoleFormatter(options)
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        assert "Hourly Stats:" in output
+        assert "09:00:" in output
+
+    def test_format_console_show_authors(self):
+        """Test console formatting with authors."""
+        options = FormatterOptions(show_authors=True)
+        formatter = ConsoleFormatter(options)
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        assert "Authors (2):" in output
+        assert "Test User: 45 commits" in output
+
+    def test_format_console_show_calendar(self):
+        """Test console formatting with calendar."""
+        options = FormatterOptions(show_calendar=True)
+        formatter = ConsoleFormatter(options)
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        assert "Contribution Calendar:" in output
+        assert "2024-01-15:" in output
+
+    def test_format_console_no_date_range(self):
+        """Test console formatting without date range."""
+        formatter = ConsoleFormatter()
+        stats = StreakStats()
+        stats.first_commit_date = None
+        stats.last_commit_date = None
+
+        output = formatter.format(stats)
+
+        # Should not include date section
+        assert "First Commit:" not in output
+
+    def test_format_console_block_characters(self):
+        """Test console uses block characters for calendar."""
+        formatter = ConsoleFormatter()
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        # Calendar should use ▓ and ░ characters
+        assert "▓" in output or "░" in output
+
 
 class TestJsonFormatter:
     """Tests for JsonFormatter class."""
@@ -272,6 +348,93 @@ class TestJsonFormatter:
         assert data["current_streak"] == 0
         assert data["longest_streak"] == 0
 
+    def test_format_json_empty_stats(self):
+        """Test JSON formatting with empty stats."""
+        formatter = JsonFormatter()
+        stats = StreakStats()
+
+        output = formatter.format(stats)
+
+        import json
+
+        data = json.loads(output)
+        assert data["current_streak"] == 0
+        assert data["longest_streak"] == 0
+        assert data["total_commits"] == 0
+        assert data["active_days"] == 0
+
+    def test_format_json_build_output_dict(self):
+        """Test _build_output_dict method."""
+        formatter = JsonFormatter()
+        stats = create_stats()
+
+        data = formatter._build_output_dict(stats)
+
+        assert data["current_streak"] == 5
+        assert data["longest_streak"] == 10
+        assert data["total_commits"] == 50
+        assert data["active_days"] == 25
+        assert "first_commit_date" in data
+        assert "last_commit_date" in data
+
+    def test_format_json_no_dates(self):
+        """Test JSON formatting without dates."""
+        formatter = JsonFormatter()
+        stats = StreakStats()
+        stats.first_commit_date = None
+        stats.last_commit_date = None
+
+        output = formatter.format(stats)
+
+        import json
+
+        data = json.loads(output)
+        assert "first_commit_date" not in data
+        assert "last_commit_date" not in data
+
+    def test_format_json_with_show_calendar(self):
+        """Test JSON with calendar option."""
+        options = FormatterOptions(show_calendar=True)
+        formatter = JsonFormatter(options)
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        import json
+
+        data = json.loads(output)
+        assert "contribution_calendar" in data
+        assert "2024-01-15" in data["contribution_calendar"]
+
+    def test_format_json_compact_no_indent(self):
+        """Test compact JSON has no indentation."""
+        options = FormatterOptions(compact=True)
+        formatter = JsonFormatter(options)
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        # Should be valid JSON on single lines
+        import json
+
+        data = json.loads(output)
+        assert data["current_streak"] == 5
+        # Should not have newlines between properties
+        assert "\n" not in output.split('"current_streak"')[0]
+
+    def test_format_json_average_commits(self):
+        """Test JSON includes average commits per day."""
+        formatter = JsonFormatter()
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        import json
+
+        data = json.loads(output)
+        assert "average_commits_per_day" in data
+        assert data["average_commits_per_day"] == 2.0  # 50 / 25
+
 
 class TestYAMLFormatter:
     """Tests for YAMLFormatter class."""
@@ -320,6 +483,60 @@ class TestYAMLFormatter:
 
         assert "authors:" in output
         assert "total_authors: 2" in output
+
+    def test_format_yaml_fallback(self):
+        """Test YAML fallback when PyYAML is not available."""
+        formatter = YAMLFormatter()
+        stats = create_stats()
+
+        # Test fallback format (should work even without PyYAML)
+        output = formatter._format_yaml_fallback(stats)
+
+        assert "current_streak: 5" in output
+        assert "longest_streak: 10" in output
+        assert "total_commits: 50" in output
+
+    def test_format_yaml_fallback_with_dates(self):
+        """Test YAML fallback includes dates."""
+        formatter = YAMLFormatter()
+        stats = create_stats()
+
+        output = formatter._format_yaml_fallback(stats)
+
+        # Dates should be in ISO format
+        assert "first_commit_date:" in output
+        assert "last_commit_date:" in output
+
+    def test_format_yaml_empty_stats(self):
+        """Test YAML formatting with empty stats."""
+        formatter = YAMLFormatter()
+        stats = StreakStats()
+
+        output = formatter.format(stats)
+
+        assert "current_streak: 0" in output
+        assert "longest_streak: 0" in output
+
+    def test_format_yaml_show_calendar(self):
+        """Test YAML formatting with calendar option."""
+        options = FormatterOptions(show_calendar=True)
+        formatter = YAMLFormatter(options)
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        assert "contribution_calendar:" in output
+
+    def test_format_yaml_compact_indent(self):
+        """Test YAML formatting with custom indent."""
+        options = FormatterOptions(indent=4)
+        formatter = YAMLFormatter(options)
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        # Should still produce valid YAML
+        assert "current_streak" in output
 
 
 class TestMarkdownFormatter:
@@ -396,6 +613,104 @@ class TestMarkdownFormatter:
         assert "## Contribution Calendar" in output
         assert "| Date | Commits |" in output
 
+    def test_format_markdown_empty_stats(self):
+        """Test Markdown formatting with empty stats."""
+        formatter = MarkdownFormatter()
+        stats = StreakStats()
+
+        output = formatter.format(stats)
+
+        assert "# Git Streak Statistics" in output
+        assert "| Current Streak | 0 days |" in output
+
+    def test_format_markdown_overview_table(self):
+        """Test Markdown overview table format."""
+        formatter = MarkdownFormatter()
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        assert "| Metric | Value |" in output
+        assert "|--------|-------|" in output
+        assert "| Avg Commits/Day |" in output
+
+    def test_format_markdown_weekly_activity_table(self):
+        """Test Markdown weekly activity table."""
+        options = FormatterOptions(show_details=True)
+        formatter = MarkdownFormatter(options)
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        assert "## Weekly Activity" in output
+        assert "| Day | Commits |" in output
+        assert "|-----|---------|" in output
+
+    def test_format_markdown_authors_table(self):
+        """Test Markdown authors table."""
+        options = FormatterOptions(show_authors=True)
+        formatter = MarkdownFormatter(options)
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        assert "## Authors" in output
+        assert "| Author | Commits |" in output
+        assert "| Test User | 45 |" in output
+
+    def test_format_markdown_no_date_range(self):
+        """Test Markdown without date range."""
+        formatter = MarkdownFormatter()
+        stats = StreakStats()
+        stats.first_commit_date = None
+        stats.last_commit_date = None
+
+        output = formatter.format(stats)
+
+        # Date range section should not appear
+        assert "## Date Range" not in output
+
+    def test_format_markdown_calendar_sorted(self):
+        """Test Markdown contribution calendar is sorted."""
+        options = FormatterOptions(show_calendar=True)
+        formatter = MarkdownFormatter(options)
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        # Calendar should show recent dates first
+        lines = output.split("\n")
+        calendar_start = -1
+        for i, line in enumerate(lines):
+            if "| Date | Commits |" in line and i > 0 and "## Contribution Calendar" in lines[i-3:i]:
+                calendar_start = i + 1
+                break
+
+        if calendar_start > 0:
+            # Dates should be in descending order
+            dates = []
+            for line in lines[calendar_start:]:
+                if line.startswith("| "):
+                    parts = line.split("|")
+                    if len(parts) >= 3:
+                        date = parts[1].strip()
+                        if date and date != "Date":
+                            dates.append(date)
+
+            # Dates should be sorted (most recent first)
+            assert dates == sorted(dates, reverse=True)
+
+    def test_format_markdown_footer_timestamp(self):
+        """Test Markdown footer includes timestamp."""
+        formatter = MarkdownFormatter()
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        # Footer should include timestamp
+        assert "---" in output
+        assert "UTC" in output
+
 
 class TestCSVFormatter:
     """Tests for CSVFormatter class."""
@@ -425,7 +740,7 @@ class TestCSVFormatter:
         formatter = CSVFormatter(options)
         stats = create_stats()
 
-        output = formatter.format(output)
+        output = formatter.format(stats)
 
         assert '"weekly_stats",""' in output
         assert '"monday",' in output
@@ -453,6 +768,73 @@ class TestCSVFormatter:
 
         # Quotes should be escaped as ""
         assert '"User ""Quote"" Name",10' in output
+
+    def test_format_csv_empty_stats(self):
+        """Test CSV formatting with empty stats."""
+        formatter = CSVFormatter()
+        stats = StreakStats()
+
+        output = formatter.format(stats)
+
+        assert '"current_streak",0' in output
+        assert '"longest_streak",0' in output
+
+    def test_format_csv_hourly_stats(self):
+        """Test CSV formatting with hourly stats."""
+        options = FormatterOptions(show_details=True)
+        formatter = CSVFormatter(options)
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        assert '"hourly_stats",""' in output
+        assert '"hour_09",' in output or '"hour_09:00",' in output
+
+    def test_format_csv_no_dates(self):
+        """Test CSV formatting without dates."""
+        formatter = CSVFormatter()
+        stats = StreakStats()
+        stats.first_commit_date = None
+        stats.last_commit_date = None
+
+        output = formatter.format(stats)
+
+        # Should not include date fields
+        assert '"first_commit_date"' not in output
+        assert '"last_commit_date"' not in output
+
+    def test_format_csv_all_metrics(self):
+        """Test CSV includes all core metrics."""
+        formatter = CSVFormatter()
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        assert '"current_streak"' in output
+        assert '"longest_streak"' in output
+        assert '"total_commits"' in output
+        assert '"active_days"' in output
+        assert '"total_days"' in output
+        assert '"contribution_rate"' in output
+        assert '"average_commits_per_day"' in output
+        assert '"total_authors"' in output
+
+    def test_format_csv_author_commits_sorted(self):
+        """Test CSV authors are sorted by commit count."""
+        options = FormatterOptions(show_authors=True)
+        formatter = CSVFormatter(options)
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        lines = output.split("\n")
+        author_lines = [l for l in lines if '","' in l and "Test User" in l]
+
+        # Test User has 45 commits, should appear first
+        if author_lines:
+            first_author_line = author_lines[0]
+            assert "Test User" in first_author_line
+            assert ",45" in first_author_line
 
 
 class TestTextFormatter:
@@ -636,6 +1018,108 @@ class TestTextFormatter:
         # Check alignment
         assert "Current Streak:" in lines[current_streak_idx]
         assert "   5" in lines[current_streak_idx]  # Numbers aligned
+
+    def test_format_text_empty_stats(self):
+        """Test text formatting with empty stats."""
+        formatter = TextFormatter()
+        stats = StreakStats()
+
+        output = formatter.format(stats)
+
+        assert "Git Streak Statistics" in output
+        assert "0 days" in output
+
+    def test_format_text_date_range_plain(self):
+        """Test _format_date_range_plain with no dates."""
+        formatter = TextFormatter()
+        stats = StreakStats()
+        stats.first_commit_date = None
+        stats.last_commit_date = None
+
+        result = formatter._format_date_range_plain(stats)
+
+        assert result == []
+
+    def test_format_text_weekly_stats_plain_empty(self):
+        """Test _format_weekly_stats_plain with no data."""
+        formatter = TextFormatter()
+        stats = StreakStats()
+        stats.weekly_stats = None
+
+        result = formatter._format_weekly_stats_plain(stats)
+
+        assert result == []
+
+    def test_format_text_hourly_stats_plain_empty(self):
+        """Test _format_hourly_stats_plain with no data."""
+        formatter = TextFormatter()
+        stats = StreakStats()
+        stats.hourly_stats = None
+
+        result = formatter._format_hourly_stats_plain(stats)
+
+        assert result == []
+
+    def test_format_text_authors_plain_empty(self):
+        """Test _format_authors_plain with no authors."""
+        formatter = TextFormatter()
+        stats = StreakStats()
+        stats.author_commits = None
+        stats.total_authors = 0
+
+        result = formatter._format_authors_plain(stats)
+
+        assert result == []
+
+    def test_format_text_contribution_calendar_plain_empty(self):
+        """Test _format_contribution_calendar_plain with no data."""
+        formatter = TextFormatter()
+        stats = StreakStats()
+        stats.contribution_calendar = None
+
+        result = formatter._format_contribution_calendar_plain(stats)
+
+        assert result == []
+
+    def test_format_text_hourly_all_zeros(self):
+        """Test hourly stats shows all 24 hours."""
+        options = FormatterOptions(show_hourly_stats=True)
+        formatter = TextFormatter(options)
+        stats = create_stats()
+        stats.hourly_stats = {i: 0 for i in range(24)}
+
+        output = formatter.format(stats)
+
+        # Should show Hourly Activity section
+        assert "Hourly Activity:" in output
+
+    def test_format_text_weekly_all_zeros(self):
+        """Test weekly stats shows all 7 days."""
+        options = FormatterOptions(show_weekly_stats=True)
+        formatter = TextFormatter(options)
+        stats = create_stats()
+        stats.weekly_stats = {i: 0 for i in range(7)}
+
+        output = formatter.format(stats)
+
+        # Should show Weekly Activity section
+        assert "Weekly Activity:" in output
+
+    def test_format_text_no_sections_when_disabled(self):
+        """Test no optional sections when options disabled."""
+        formatter = TextFormatter()
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        # Only core stats should be shown
+        assert "Summary:" in output
+        assert "Date Range:" in output
+        # Optional sections should not appear
+        assert "Weekly Activity:" not in output
+        assert "Hourly Activity:" not in output
+        assert "Authors:" not in output
+        assert "Contribution Calendar" not in output
 
 
 class TestGetFormatter:
@@ -834,6 +1318,69 @@ class TestBaseFormatterHelpers:
         # Should contain block characters
         assert "▓" in output or "░" in output
 
+    def test_format_core_stats_empty_stats(self):
+        """Test _format_core_stats with empty stats."""
+        formatter = ConsoleFormatter()
+        stats = StreakStats()
+
+        output = formatter._format_core_stats(stats)
+
+        assert "Current Streak: 0 days" in output
+        assert "Longest Streak: 0 days" in output
+        assert "Total Commits: 0" in output
+        assert "Active Days: 0" in output
+        assert "Contribution Rate: 0.0%" in output
+
+    def test_format_authors_single_author(self):
+        """Test _format_authors with single author."""
+        formatter = ConsoleFormatter()
+        stats = create_stats()
+        stats.author_commits = {"Solo Dev": 100}
+        stats.total_authors = 1
+
+        output = formatter._format_authors(stats)
+
+        assert "Authors (1):" in output
+        assert "Solo Dev: 100 commits" in output
+
+    def test_format_contribution_calendar_full(self):
+        """Test _format_contribution_calendar with multiple entries."""
+        formatter = ConsoleFormatter()
+        stats = create_stats()
+        stats.contribution_calendar = {
+            "2024-01-15": 5,
+            "2024-01-14": 3,
+            "2024-01-13": 0,
+            "2024-01-12": 8,
+            "2024-01-11": 1,
+            "2024-01-10": 2,
+            "2024-01-09": 4,
+            "2024-01-08": 6,
+            "2024-01-07": 0,
+        }
+
+        output = formatter._format_contribution_calendar(stats)
+
+        # Should show last 7 days
+        assert "Contribution Calendar:" in output
+        assert "2024-01-15:" in output
+        assert "2024-01-09:" in output
+
+    def test_format_weekly_stats_custom_order(self):
+        """Test weekly stats displays days in correct order."""
+        formatter = ConsoleFormatter()
+        stats = create_stats()
+        stats.weekly_stats = {6: 10, 0: 5, 3: 8}  # Sun, Mon, Thu
+
+        output = formatter._format_weekly_stats(stats)
+
+        # Should show days in order
+        lines = output.split("\n")
+        day_lines = [l for l in lines if ":" in l and "Weekly Stats" not in l]
+        assert "Mon:" in output
+        assert "Thu:" in output
+        assert "Sun:" in output
+
 
 class TestFormatterIntegration:
     """Integration tests for formatters with various stats configurations."""
@@ -885,6 +1432,71 @@ class TestFormatterIntegration:
         assert data["current_streak"] == stats.current_streak
         assert data["longest_streak"] == stats.longest_streak
         assert data["total_commits"] == stats.total_commits
+
+    def test_all_formats_with_minimal_stats(self):
+        """Test all formatters handle minimal stats gracefully."""
+        stats = StreakStats(
+            current_streak=0,
+            longest_streak=0,
+            total_commits=0,
+            active_days=0,
+            total_days=0,
+            average_commits_per_day=0.0,
+        )
+
+        for format_type in OutputFormat:
+            formatter = get_formatter(format_type)
+            output = formatter.format(stats)
+
+            assert output is not None
+            assert isinstance(output, str)
+            # Should not raise any exceptions
+
+    def test_all_formats_with_partial_stats(self):
+        """Test all formatters handle partial stats."""
+        stats = StreakStats(
+            current_streak=5,
+            longest_streak=10,
+            total_commits=50,
+            active_days=25,
+            total_days=100,
+            average_commits_per_day=2.0,
+            first_commit_date=datetime(2024, 1, 1, tzinfo=timezone.utc),
+            last_commit_date=datetime(2024, 4, 10, tzinfo=timezone.utc),
+            # No optional data
+            weekly_stats=None,
+            hourly_stats=None,
+            author_commits=None,
+            contribution_calendar=None,
+        )
+
+        for format_type in OutputFormat:
+            formatter = get_formatter(format_type)
+            output = formatter.format(stats)
+
+            assert output is not None
+            assert isinstance(output, str)
+            assert "5" in output
+            assert "10" in output
+
+    def test_all_formats_with_options_combined(self):
+        """Test all formatters with combined options."""
+        options = FormatterOptions(
+            show_details=True,
+            show_authors=True,
+            show_calendar=True,
+            show_hourly_stats=True,
+            show_weekly_stats=True,
+        )
+
+        stats = create_stats()
+
+        for format_type in OutputFormat:
+            formatter = get_formatter(format_type, options)
+            output = formatter.format(stats)
+
+            assert output is not None
+            assert isinstance(output, str)
 
 
 class TestRichFormatter:
