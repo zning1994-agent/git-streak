@@ -1,0 +1,12 @@
+pyproject.toml
+git_streak/__init__.py
+git_streak/analyzer.py
+git_streak/cli.py
+git_streak/stats.py
+git_streak.egg-info/PKG-INFO
+git_streak.egg-info/SOURCES.txt
+git_streak.egg-info/dependency_links.txt
+git_streak.egg-info/entry_points.txt
+git_streak.egg-info/requires.txt
+git_streak.egg-info/top_level.txt
+tests/test_stats.py
