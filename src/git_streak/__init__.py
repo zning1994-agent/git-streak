@@ -41,6 +41,13 @@ from git_streak.history import (
     CommitHistoryParser,
 )
 
+# Streak module
+from git_streak.streak import (
+    DailyCommit,
+    StreakCalculator,
+    StreakInfo,
+)
+
 __all__ = [
     # Configuration
     "CONFIG_FILE_NAMES",
@@ -66,4 +73,8 @@ __all__ = [
     "CommitOrder",
     "CommitStats",
     "CommitHistoryParser",
+    # Streak
+    "DailyCommit",
+    "StreakCalculator",
+    "StreakInfo",
 ]
