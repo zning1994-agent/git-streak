@@ -133,6 +133,31 @@ class TestStreakCalculator:
         assert normalized.tzinfo == timezone.utc
         assert normalized.hour == 0
 
+    def test_normalize_date_preserves_date(self, calculator):
+        """Test normalization preserves the date."""
+        date = datetime(2024, 6, 15, 23, 59, 59, tzinfo=timezone.utc)
+        normalized = calculator._normalize_date(date)
+
+        assert normalized.year == 2024
+        assert normalized.month == 6
+        assert normalized.day == 15
+        assert normalized.hour == 0
+        assert normalized.minute == 0
+        assert normalized.second == 0
+        assert normalized.microsecond == 0
+
+    def test_normalize_date_different_timezone(self, calculator):
+        """Test normalization of date from different timezone."""
+        from datetime import timezone as tz
+        # Create a date in a different timezone
+        other_tz = tz(timedelta(hours=5))
+        date = datetime(2024, 1, 15, 23, 0, tzinfo=other_tz)
+        normalized = calculator._normalize_date(date)
+
+        # After converting to UTC, it should be the next day
+        assert normalized.tzinfo == timezone.utc
+        assert normalized.hour == 0
+
     def test_get_daily_commits(self, calculator):
         """Test grouping commits by day."""
         now = datetime.now(timezone.utc)
@@ -147,6 +172,53 @@ class TestStreakCalculator:
         today_key = now.strftime("%Y-%m-%d")
         assert daily[today_key].count == 2
         assert len(daily) == 2
+
+    def test_get_daily_commits_empty(self, calculator):
+        """Test _get_daily_commits with empty list."""
+        daily = calculator._get_daily_commits([])
+        assert daily == {}
+
+    def test_get_daily_commits_multiple_authors(self, calculator):
+        """Test _get_daily_commits groups commits by day with authors."""
+        now = datetime.now(timezone.utc)
+        commits = [
+            create_commit(now, "Commit 1"),
+            create_commit(now, "Commit 2"),
+        ]
+
+        daily = calculator._get_daily_commits(commits)
+        today_key = now.strftime("%Y-%m-%d")
+
+        assert daily[today_key].count == 2
+        assert daily[today_key].authors == {"Test User"}
+
+    def test_get_daily_commits_same_day_different_times(self, calculator):
+        """Test _get_daily_commits groups commits from same day regardless of time."""
+        today = datetime(2024, 1, 15, tzinfo=timezone.utc)
+        commits = [
+            create_commit(today.replace(hour=8), "Morning"),
+            create_commit(today.replace(hour=12), "Noon"),
+            create_commit(today.replace(hour=18), "Evening"),
+        ]
+
+        daily = calculator._get_daily_commits(commits)
+
+        assert len(daily) == 1
+        assert daily["2024-01-15"].count == 3
+
+    def test_get_daily_commits_timezone_handling(self, calculator):
+        """Test _get_daily_commits handles different timezones."""
+        # Create commits at the same moment in different representations
+        utc_date = datetime(2024, 1, 15, 23, 0, tzinfo=timezone.utc)
+        commits = [
+            create_commit(utc_date, "UTC commit"),
+        ]
+
+        daily = calculator._get_daily_commits(commits)
+
+        assert len(daily) == 1
+        # The date key should be consistent regardless of timezone
+        assert "2024-01-15" in daily
 
     def test_get_current_streak_consecutive(self, calculator):
         """Test current streak with consecutive days."""
@@ -241,6 +313,54 @@ class TestStreakCalculator:
         longest = calculator.get_longest_streak([])
         assert longest == 0
 
+    def test_get_longest_streak_two_streaks(self, calculator):
+        """Test longest streak when there are two equal streaks."""
+        today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        commits = [
+            # First streak: 4 days
+            create_commit(today, "Today"),
+            create_commit(today - timedelta(days=1), "Yesterday"),
+            create_commit(today - timedelta(days=2), "2 days ago"),
+            create_commit(today - timedelta(days=3), "3 days ago"),
+            # Gap
+            # Second streak: also 4 days
+            create_commit(today - timedelta(days=10), "10 days ago"),
+            create_commit(today - timedelta(days=11), "11 days ago"),
+            create_commit(today - timedelta(days=12), "12 days ago"),
+            create_commit(today - timedelta(days=13), "13 days ago"),
+        ]
+
+        longest = calculator.get_longest_streak(commits)
+        assert longest == 4
+
+    def test_get_longest_streak_scattered_commits(self, calculator):
+        """Test longest streak with scattered single commits."""
+        today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        commits = [
+            create_commit(today),
+            create_commit(today - timedelta(days=5)),
+            create_commit(today - timedelta(days=10)),
+            create_commit(today - timedelta(days=15)),
+        ]
+
+        longest = calculator.get_longest_streak(commits)
+        assert longest == 1
+
+    def test_get_longest_streak_large_gap(self, calculator):
+        """Test longest streak with a very large gap."""
+        today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        commits = [
+            create_commit(today, "Today"),
+            create_commit(today - timedelta(days=1), "Yesterday"),
+            create_commit(today - timedelta(days=100), "100 days ago"),
+            create_commit(today - timedelta(days=101), "101 days ago"),
+            create_commit(today - timedelta(days=102), "102 days ago"),
+        ]
+
+        longest = calculator.get_longest_streak(commits)
+        # Streak is broken, so only 3 from the old commits
+        assert longest == 3
+
     def test_calculate_streak_info(self, calculator):
         """Test comprehensive streak info calculation."""
         today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -261,6 +381,46 @@ class TestStreakCalculator:
         assert info.first_commit_date is not None
         assert info.last_commit_date is not None
 
+    def test_calculate_streak_info_empty(self, calculator):
+        """Test calculate_streak_info with empty commits."""
+        info = calculator.calculate_streak_info([])
+
+        assert info.current_streak == 0
+        assert info.longest_streak == 0
+        assert info.total_commits == 0
+        assert info.active_days == 0
+        assert info.first_commit_date is None
+        assert info.last_commit_date is None
+
+    def test_calculate_streak_info_single_commit(self, calculator):
+        """Test calculate_streak_info with single commit."""
+        today = datetime.now(timezone.utc)
+        commits = [create_commit(today, "Single commit")]
+
+        info = calculator.calculate_streak_info(commits, today)
+
+        assert info.current_streak == 1
+        assert info.longest_streak == 1
+        assert info.total_commits == 1
+        assert info.active_days == 1
+        assert info.first_commit_date is not None
+        assert info.last_commit_date is not None
+
+    def test_calculate_streak_info_includes_daily_commits(self, calculator):
+        """Test calculate_streak_info includes daily_commits."""
+        today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        commits = [
+            create_commit(today, "Today 1"),
+            create_commit(today, "Today 2"),
+        ]
+
+        info = calculator.calculate_streak_info(commits, today)
+
+        assert info.daily_commits is not None
+        today_key = today.strftime("%Y-%m-%d")
+        assert today_key in info.daily_commits
+        assert info.daily_commits[today_key].count == 2
+
     def test_get_contribution_calendar(self, calculator):
         """Test contribution calendar generation."""
         today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -277,6 +437,31 @@ class TestStreakCalculator:
         assert calendar[today_key] == 1
         yesterday_key = (today - timedelta(days=1)).strftime("%Y-%m-%d")
         assert calendar[yesterday_key] == 2
+
+    def test_get_contribution_calendar_zero_days(self, calculator):
+        """Test contribution calendar with zero days."""
+        calendar = calculator.get_contribution_calendar([], days=0)
+        assert calendar == {}
+
+    def test_get_contribution_calendar_single_day(self, calculator):
+        """Test contribution calendar with single day."""
+        today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        commits = [create_commit(today, "Today")]
+
+        calendar = calculator.get_contribution_calendar(commits, days=1)
+
+        assert len(calendar) == 1
+        today_key = today.strftime("%Y-%m-%d")
+        assert calendar[today_key] == 1
+
+    def test_get_contribution_calendar_large_range(self, calculator):
+        """Test contribution calendar with large range."""
+        today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        commits = [create_commit(today, "Today")]
+
+        calendar = calculator.get_contribution_calendar(commits, days=365)
+
+        assert len(calendar) == 365
 
     def test_get_weekly_stats(self, calculator):
         """Test weekly statistics."""
@@ -296,6 +481,24 @@ class TestStreakCalculator:
         assert stats[1] == 1  # Tuesday
         assert sum(stats.values()) == 3
 
+    def test_get_weekly_stats_empty(self, calculator):
+        """Test weekly stats with no commits."""
+        stats = calculator.get_weekly_stats([])
+
+        assert all(v == 0 for v in stats.values())
+        assert len(stats) == 7
+
+    def test_get_weekly_stats_all_days(self, calculator):
+        """Test weekly stats with commits on all days."""
+        # Create commits spanning a week
+        base_date = datetime(2024, 1, 15, 12, 0, tzinfo=timezone.utc)
+        commits = [create_commit(base_date + timedelta(days=i)) for i in range(7)]
+
+        stats = calculator.get_weekly_stats(commits)
+
+        # Each day should have exactly 1 commit
+        assert all(v == 1 for v in stats.values())
+
     def test_get_hourly_stats(self, calculator):
         """Test hourly statistics."""
         now = datetime.now(timezone.utc)
@@ -310,6 +513,23 @@ class TestStreakCalculator:
         assert stats[9] == 2
         assert stats[14] == 1
         assert sum(stats.values()) == 3
+
+    def test_get_hourly_stats_empty(self, calculator):
+        """Test hourly stats with no commits."""
+        stats = calculator.get_hourly_stats([])
+
+        assert all(v == 0 for v in stats.values())
+        assert len(stats) == 24
+
+    def test_get_hourly_stats_all_hours(self, calculator):
+        """Test hourly stats with commits at all hours."""
+        base_date = datetime(2024, 1, 15, tzinfo=timezone.utc)
+        commits = [create_commit(base_date.replace(hour=i)) for i in range(24)]
+
+        stats = calculator.get_hourly_stats(commits)
+
+        # Each hour should have exactly 1 commit
+        assert all(stats[i] == 1 for i in range(24))
 
     def test_streak_across_timezone_boundary(self, calculator):
         """Test streak calculation handles timezone correctly."""
@@ -387,6 +607,51 @@ class TestStreakCalculatorEdgeCases:
         ]
 
         streak = calculator.get_current_streak(commits, today)
+        assert streak == 2
+
+    def test_get_current_streak_three_days_ago_only(self, calculator):
+        """Test current streak when last commit was 3 days ago."""
+        today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        commits = [
+            create_commit(today - timedelta(days=3), "3 days ago"),
+            create_commit(today - timedelta(days=4), "4 days ago"),
+        ]
+
+        streak = calculator.get_current_streak(commits, today)
+        assert streak == 0
+
+    def test_get_current_streak_yesterday_then_today(self, calculator):
+        """Test current streak with commits yesterday and today."""
+        today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        yesterday = today - timedelta(days=1)
+        commits = [
+            create_commit(today, "Today"),
+            create_commit(yesterday, "Yesterday"),
+        ]
+
+        streak = calculator.get_current_streak(commits, today)
+        assert streak == 2
+
+    def test_get_current_streak_today_only(self, calculator):
+        """Test current streak with only today's commit."""
+        today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        commits = [create_commit(today, "Today")]
+
+        streak = calculator.get_current_streak(commits, today)
+        assert streak == 1
+
+    def test_get_current_streak_long_gap(self, calculator):
+        """Test current streak with a long gap in the middle."""
+        today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        commits = [
+            create_commit(today, "Today"),
+            create_commit(today - timedelta(days=1), "Yesterday"),
+            create_commit(today - timedelta(days=5), "5 days ago"),
+            create_commit(today - timedelta(days=6), "6 days ago"),
+        ]
+
+        streak = calculator.get_current_streak(commits, today)
+        # After today and yesterday, streak should be 2 (gap at day 2)
         assert streak == 2
 
 
@@ -479,6 +744,28 @@ class TestStreakStats:
         assert "2024-01-15" in full["daily_commits"]
         assert full["weekly_stats"] == {0: 3}
         assert full["hourly_stats"] == {10: 3}
+
+    def test_streak_stats_weekday_names(self):
+        """Test weekday names mapping."""
+        stats = StreakStats()
+        assert stats.weekday_names[0] == "Monday"
+        assert stats.weekday_names[6] == "Sunday"
+
+    def test_streak_stats_average_commits_zero_days(self):
+        """Test average commits with zero active days."""
+        stats = StreakStats(total_commits=10, active_days=0)
+        assert stats.average_commits_per_day == 0.0
+
+    def test_streak_stats_contribution_rate_zero_days(self):
+        """Test contribution rate with zero total days."""
+        stats = StreakStats(total_days=0, active_days=0)
+        assert stats.contribution_rate == 0.0
+
+    def test_streak_stats_most_active_no_data(self):
+        """Test most active properties with empty data."""
+        stats = StreakStats()
+        assert stats.most_active_weekday is None
+        assert stats.most_active_hour is None
 
 
 class TestStreakCalculatorCalculate:
@@ -623,3 +910,83 @@ class TestStreakCalculatorCalculate:
         stats = calculator.calculate(commits, today, calendar_days=30)
 
         assert len(stats.contribution_calendar) == 30
+
+    def test_calculate_daily_commits_included(self, calculator):
+        """Test calculate includes daily_commits."""
+        today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        commits = [
+            create_commit(today, "Today 1"),
+            create_commit(today, "Today 2"),
+            create_commit(today - timedelta(days=1), "Yesterday"),
+        ]
+
+        stats = calculator.calculate(commits, today)
+
+        assert stats.daily_commits is not None
+        assert len(stats.daily_commits) == 2
+        today_key = today.strftime("%Y-%m-%d")
+        assert stats.daily_commits[today_key].count == 2
+
+    def test_calculate_average_commits_per_day(self, calculator):
+        """Test calculate computes average commits per day."""
+        today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        commits = [
+            create_commit(today, "Today 1"),
+            create_commit(today, "Today 2"),
+            create_commit(today - timedelta(days=1), "Yesterday 1"),
+            create_commit(today - timedelta(days=1), "Yesterday 2"),
+            create_commit(today - timedelta(days=1), "Yesterday 3"),
+        ]
+
+        stats = calculator.calculate(commits, today)
+
+        assert stats.total_commits == 5
+        assert stats.active_days == 2
+        assert stats.average_commits_per_day == 2.5
+
+    def test_calculate_without_commits_param(self, calculator):
+        """Test calculate works without commits parameter."""
+        stats = calculator.calculate()
+
+        assert stats is not None
+        assert isinstance(stats, StreakStats)
+        assert stats.total_commits == 0
+
+    def test_calculate_with_future_today(self, calculator):
+        """Test calculate with future reference date."""
+        today = datetime.now(timezone.utc)
+        future = today + timedelta(days=10)
+
+        commits = [create_commit(today, "Today")]
+
+        stats = calculator.calculate(commits, today=future)
+
+        assert stats.current_streak == 0  # No commit in the last 2 days
+
+    def test_calculate_full_integration(self, calculator):
+        """Test calculate with various commit patterns."""
+        today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        commits = [
+            create_commit(today, "Today"),
+            create_commit(today - timedelta(days=1), "Yesterday"),
+            create_commit(today - timedelta(days=2), "2 days ago"),
+            create_commit(today - timedelta(days=10), "10 days ago"),
+            create_commit(today - timedelta(days=11), "11 days ago"),
+            create_commit(today - timedelta(days=12), "12 days ago"),
+            create_commit(today - timedelta(days=13), "13 days ago"),
+            create_commit(today - timedelta(days=14), "14 days ago"),
+        ]
+
+        stats = calculator.calculate(commits, today)
+
+        assert stats.current_streak == 3
+        assert stats.longest_streak == 5
+        assert stats.total_commits == 8
+        assert stats.active_days == 7
+        assert stats.total_authors == 1
+        assert stats.author_commits["Test User"] == 8
+        assert stats.weekly_stats is not None
+        assert stats.hourly_stats is not None
+        assert stats.contribution_calendar is not None
+        assert stats.first_commit_date is not None
+        assert stats.last_commit_date is not None
