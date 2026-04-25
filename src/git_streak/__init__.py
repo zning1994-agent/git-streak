@@ -49,6 +49,19 @@ from git_streak.streak import (
     StreakStats,
 )
 
+# Formatter module
+from git_streak.formatter import (
+    BaseFormatter,
+    ConsoleFormatter,
+    CSVFormatter,
+    FormatterOptions,
+    JSONFormatter,
+    MarkdownFormatter,
+    OutputFormat,
+    YAMLFormatter,
+    get_formatter,
+)
+
 __all__ = [
     # Configuration
     "CONFIG_FILE_NAMES",
@@ -79,4 +92,14 @@ __all__ = [
     "StreakCalculator",
     "StreakInfo",
     "StreakStats",
+    # Formatter
+    "BaseFormatter",
+    "ConsoleFormatter",
+    "CSVFormatter",
+    "FormatterOptions",
+    "JSONFormatter",
+    "MarkdownFormatter",
+    "OutputFormat",
+    "YAMLFormatter",
+    "get_formatter",
 ]
