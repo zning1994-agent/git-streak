@@ -17,6 +17,7 @@ from git_streak.formatter import (
     JSONFormatter,
     MarkdownFormatter,
     OutputFormat,
+    TextFormatter,
     YAMLFormatter,
     get_formatter,
 )
@@ -103,6 +104,7 @@ class TestOutputFormat:
     def test_format_values(self):
         """Test OutputFormat enum values."""
         assert OutputFormat.CONSOLE.value == "console"
+        assert OutputFormat.TEXT.value == "text"
         assert OutputFormat.JSON.value == "json"
         assert OutputFormat.YAML.value == "yaml"
         assert OutputFormat.MARKDOWN.value == "markdown"
@@ -110,7 +112,7 @@ class TestOutputFormat:
 
     def test_format_count(self):
         """Test number of formats."""
-        assert len(OutputFormat) == 5
+        assert len(OutputFormat) == 6
 
 
 class TestConsoleFormatter:
@@ -452,6 +454,189 @@ class TestCSVFormatter:
         assert '"User ""Quote"" Name",10' in output
 
 
+class TestTextFormatter:
+    """Tests for TextFormatter class."""
+
+    def test_format_basic(self):
+        """Test basic text formatting."""
+        formatter = TextFormatter()
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        assert "Git Streak Statistics" in output
+        assert "Summary:" in output
+        assert "Current Streak:" in output
+        assert "Longest Streak:" in output
+        assert "Total Commits:" in output
+        assert "5 days" in output
+        assert "10 days" in output
+
+    def test_format_header(self):
+        """Test simple header formatting."""
+        formatter = TextFormatter()
+        header = formatter.format_header("Test Title")
+
+        assert header == "Test Title"
+
+    def test_format_footer(self):
+        """Test footer formatting."""
+        formatter = TextFormatter()
+        footer = formatter.format_footer()
+
+        assert "-" in footer
+        assert len(footer) == 40
+
+    def test_format_no_unicode(self):
+        """Test that output contains no Unicode special characters."""
+        formatter = TextFormatter()
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        # Should not contain Unicode block characters
+        assert "▓" not in output
+        assert "░" not in output
+        assert "=" not in output or output.count("=") == 40  # Only in footer
+
+    def test_format_with_weekly_stats(self):
+        """Test formatting with weekly stats option."""
+        options = FormatterOptions(show_weekly_stats=True)
+        formatter = TextFormatter(options)
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        assert "Weekly Activity:" in output
+        assert "Monday" in output
+        assert "Tuesday" in output
+        assert "commits" in output
+
+    def test_format_with_hourly_stats(self):
+        """Test formatting with hourly stats option."""
+        options = FormatterOptions(show_hourly_stats=True)
+        formatter = TextFormatter(options)
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        assert "Hourly Activity:" in output
+        assert "09:00" in output
+        assert "commits" in output
+
+    def test_format_with_authors(self):
+        """Test formatting with authors option."""
+        options = FormatterOptions(show_authors=True)
+        formatter = TextFormatter(options)
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        assert "Authors:" in output
+        assert "Total Authors:" in output
+        assert "Test User:" in output
+
+    def test_format_with_calendar(self):
+        """Test formatting with calendar option."""
+        options = FormatterOptions(show_calendar=True)
+        formatter = TextFormatter(options)
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        assert "Contribution Calendar" in output
+        assert "2024-01-15:" in output
+
+    def test_format_date_range(self):
+        """Test date range formatting."""
+        formatter = TextFormatter()
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        assert "Date Range:" in output
+        assert "First Commit:" in output
+        assert "Last Commit:" in output
+
+    def test_format_empty_stats(self):
+        """Test formatting with empty stats."""
+        formatter = TextFormatter()
+        stats = StreakStats()
+
+        output = formatter.format(stats)
+
+        assert "Git Streak Statistics" in output
+        assert "0 days" in output
+        assert "0" in output
+
+    def test_format_date_range_plain(self):
+        """Test _format_date_range_plain helper."""
+        formatter = TextFormatter()
+        stats = create_stats()
+
+        result = formatter._format_date_range_plain(stats)
+
+        assert len(result) == 2
+        assert "First Commit:" in result[0]
+        assert "Last Commit:" in result[1]
+
+    def test_format_weekly_stats_plain(self):
+        """Test _format_weekly_stats_plain helper."""
+        formatter = TextFormatter()
+        stats = create_stats()
+
+        result = formatter._format_weekly_stats_plain(stats)
+
+        assert len(result) == 7
+        assert "Monday" in result[0]
+        assert "Sunday" in result[6]
+
+    def test_format_hourly_stats_plain(self):
+        """Test _format_hourly_stats_plain helper."""
+        formatter = TextFormatter()
+        stats = create_stats()
+
+        result = formatter._format_hourly_stats_plain(stats)
+
+        assert len(result) == 5  # Only hours with commits
+        assert "09:00" in result[0]
+
+    def test_format_authors_plain(self):
+        """Test _format_authors_plain helper."""
+        formatter = TextFormatter()
+        stats = create_stats()
+
+        result = formatter._format_authors_plain(stats)
+
+        assert "Total Authors: 2" in result[0]
+        assert "Test User:" in result[1]
+
+    def test_format_contribution_calendar_plain(self):
+        """Test _format_contribution_calendar_plain helper."""
+        formatter = TextFormatter()
+        stats = create_stats()
+
+        result = formatter._format_contribution_calendar_plain(stats)
+
+        assert len(result) == 7
+        assert "2024-01-09:" in result[0]
+
+    def test_format_aligned_columns(self):
+        """Test that output has proper alignment."""
+        formatter = TextFormatter()
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        lines = output.split("\n")
+        summary_idx = lines.index("Summary:")
+        current_streak_idx = summary_idx + 1
+
+        # Check alignment
+        assert "Current Streak:" in lines[current_streak_idx]
+        assert "   5" in lines[current_streak_idx]  # Numbers aligned
+
+
 class TestGetFormatter:
     """Tests for get_formatter factory function."""
 
@@ -460,6 +645,12 @@ class TestGetFormatter:
         formatter = get_formatter(OutputFormat.CONSOLE)
 
         assert isinstance(formatter, ConsoleFormatter)
+
+    def test_get_text_formatter(self):
+        """Test getting text formatter."""
+        formatter = get_formatter(OutputFormat.TEXT)
+
+        assert isinstance(formatter, TextFormatter)
 
     def test_get_json_formatter(self):
         """Test getting JSON formatter."""

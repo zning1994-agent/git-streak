@@ -58,6 +58,7 @@ from git_streak.formatter import (
     JSONFormatter,
     MarkdownFormatter,
     OutputFormat,
+    TextFormatter,
     YAMLFormatter,
     get_formatter,
 )
@@ -100,6 +101,7 @@ __all__ = [
     "JSONFormatter",
     "MarkdownFormatter",
     "OutputFormat",
+    "TextFormatter",
     "YAMLFormatter",
     "get_formatter",
 ]

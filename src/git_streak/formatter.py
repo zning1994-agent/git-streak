@@ -20,6 +20,7 @@ class OutputFormat(Enum):
     """Supported output formats for streak statistics."""
 
     CONSOLE = "console"
+    TEXT = "text"
     JSON = "json"
     YAML = "yaml"
     MARKDOWN = "markdown"
@@ -721,6 +722,212 @@ class CSVFormatter(BaseFormatter):
         return ""
 
 
+class TextFormatter(BaseFormatter):
+    """
+    Formatter for plain text output.
+
+    Produces clean, readable text output without any special
+    formatting characters or Unicode symbols. Suitable for
+    simple text files or output where rich formatting is not available.
+    """
+
+    def format(self, stats: StreakStats) -> str:
+        """
+        Format streak statistics as plain text.
+
+        Args:
+            stats: StreakStats to format.
+
+        Returns:
+            Plain text formatted string.
+        """
+        lines = []
+
+        # Title
+        lines.append(self.format_header("Git Streak Statistics"))
+        lines.append("")
+
+        # Core stats section
+        lines.append("Summary:")
+        lines.append(f"  Current Streak:   {stats.current_streak} days")
+        lines.append(f"  Longest Streak:   {stats.longest_streak} days")
+        lines.append(f"  Total Commits:    {stats.total_commits}")
+        lines.append(f"  Active Days:      {stats.active_days}")
+        lines.append(f"  Total Days:       {stats.total_days}")
+        lines.append(f"  Contribution Rate: {stats.contribution_rate:.1%}")
+        lines.append(f"  Avg Commits/Day:  {stats.average_commits_per_day:.2f}")
+        lines.append("")
+
+        # Date range
+        date_info = self._format_date_range_plain(stats)
+        if date_info:
+            lines.append("Date Range:")
+            for line in date_info:
+                lines.append(f"  {line}")
+            lines.append("")
+
+        # Weekly stats
+        if self.options.show_weekly_stats and stats.weekly_stats:
+            weekly = self._format_weekly_stats_plain(stats)
+            lines.append("Weekly Activity:")
+            for line in weekly:
+                lines.append(f"  {line}")
+            lines.append("")
+
+        # Hourly stats
+        if self.options.show_hourly_stats and stats.hourly_stats:
+            hourly = self._format_hourly_stats_plain(stats)
+            lines.append("Hourly Activity:")
+            for line in hourly:
+                lines.append(f"  {line}")
+            lines.append("")
+
+        # Authors
+        if self.options.show_authors and stats.author_commits:
+            authors = self._format_authors_plain(stats)
+            lines.append("Authors:")
+            for line in authors:
+                lines.append(f"  {line}")
+            lines.append("")
+
+        # Contribution calendar
+        if self.options.show_calendar and stats.contribution_calendar:
+            calendar = self._format_contribution_calendar_plain(stats)
+            lines.append("Contribution Calendar (Last 7 Days):")
+            for line in calendar:
+                lines.append(f"  {line}")
+            lines.append("")
+
+        lines.append(self.format_footer())
+
+        return "\n".join(lines)
+
+    def format_header(self, title: str) -> str:
+        """
+        Format a simple text header.
+
+        Args:
+            title: Header title.
+
+        Returns:
+            Simple header with dashes.
+        """
+        return title
+
+    def format_footer(self) -> str:
+        """
+        Format a simple text footer.
+
+        Returns:
+            Simple footer with dashes.
+        """
+        return "-" * 40
+
+    def _format_date_range_plain(self, stats: StreakStats) -> list[str]:
+        """
+        Format date range as plain text list.
+
+        Args:
+            stats: StreakStats to format.
+
+        Returns:
+            List of formatted date range lines.
+        """
+        lines = []
+        if stats.first_commit_date:
+            lines.append(f"First Commit: {stats.first_commit_date.strftime('%Y-%m-%d')}")
+        if stats.last_commit_date:
+            lines.append(f"Last Commit:  {stats.last_commit_date.strftime('%Y-%m-%d')}")
+        return lines
+
+    def _format_weekly_stats_plain(self, stats: StreakStats) -> list[str]:
+        """
+        Format weekly stats as plain text list.
+
+        Args:
+            stats: StreakStats to format.
+
+        Returns:
+            List of formatted weekly stat lines.
+        """
+        if not stats.weekly_stats:
+            return []
+
+        weekday_names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+        lines = []
+        for day in range(7):
+            count = stats.weekly_stats.get(day, 0)
+            name = weekday_names[day]
+            lines.append(f"{name:>9}: {count} commits")
+        return lines
+
+    def _format_hourly_stats_plain(self, stats: StreakStats) -> list[str]:
+        """
+        Format hourly stats as plain text list.
+
+        Args:
+            stats: StreakStats to format.
+
+        Returns:
+            List of formatted hourly stat lines.
+        """
+        if not stats.hourly_stats:
+            return []
+
+        lines = []
+        for hour in range(24):
+            count = stats.hourly_stats.get(hour, 0)
+            if count > 0:
+                lines.append(f"{hour:02d}:00 - {hour:02d}:59: {count} commits")
+        return lines
+
+    def _format_authors_plain(self, stats: StreakStats) -> list[str]:
+        """
+        Format author stats as plain text list.
+
+        Args:
+            stats: StreakStats to format.
+
+        Returns:
+            List of formatted author lines.
+        """
+        if not stats.author_commits:
+            return []
+
+        lines = [f"Total Authors: {stats.total_authors}"]
+        sorted_authors = sorted(
+            stats.author_commits.items(),
+            key=lambda x: x[1],
+            reverse=True,
+        )
+        for author, count in sorted_authors[:10]:
+            lines.append(f"{author}: {count} commits")
+        if len(sorted_authors) > 10:
+            lines.append(f"... and {len(sorted_authors) - 10} more")
+        return lines
+
+    def _format_contribution_calendar_plain(self, stats: StreakStats) -> list[str]:
+        """
+        Format contribution calendar as plain text list.
+
+        Args:
+            stats: StreakStats to format.
+
+        Returns:
+            List of formatted calendar lines.
+        """
+        if not stats.contribution_calendar:
+            return []
+
+        calendar = stats.contribution_calendar
+        lines = []
+        sorted_dates = sorted(calendar.keys(), reverse=True)[:7]
+        for date_key in reversed(sorted_dates):
+            count = calendar.get(date_key, 0)
+            lines.append(f"{date_key}: {count} commits")
+        return lines
+
+
 def get_formatter(
     format_type: OutputFormat,
     options: FormatterOptions | None = None,
@@ -740,6 +947,7 @@ def get_formatter(
     """
     formatters = {
         OutputFormat.CONSOLE: ConsoleFormatter,
+        OutputFormat.TEXT: TextFormatter,
         OutputFormat.JSON: JSONFormatter,
         OutputFormat.YAML: YAMLFormatter,
         OutputFormat.MARKDOWN: MarkdownFormatter,
