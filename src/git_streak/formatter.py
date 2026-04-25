@@ -25,6 +25,7 @@ class OutputFormat(Enum):
     YAML = "yaml"
     MARKDOWN = "markdown"
     CSV = "csv"
+    RICH = "rich"
 
 
 @dataclass
@@ -952,6 +953,7 @@ def get_formatter(
         OutputFormat.YAML: YAMLFormatter,
         OutputFormat.MARKDOWN: MarkdownFormatter,
         OutputFormat.CSV: CSVFormatter,
+        OutputFormat.RICH: RichFormatter,
     }
 
     formatter_class = formatters.get(format_type)
@@ -959,3 +961,12 @@ def get_formatter(
         raise ValueError(f"Unsupported output format: {format_type}")
 
     return formatter_class(options)
+
+
+# Import RichFormatter lazily to avoid import errors if Rich is not installed
+try:
+    from git_streak.formatters.rich_formatter import RichFormatter
+except ImportError:
+    # Fallback: RichFormatter will be None, but Rich is a required dependency
+    # so this should not happen in normal usage
+    RichFormatter = None  # type: ignore[assignment, misc]

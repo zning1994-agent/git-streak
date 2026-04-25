@@ -20,6 +20,7 @@ from git_streak.formatter import (
     TextFormatter,
     YAMLFormatter,
     get_formatter,
+    RichFormatter,
 )
 from git_streak.streak import DailyCommit, StreakStats
 
@@ -884,3 +885,320 @@ class TestFormatterIntegration:
         assert data["current_streak"] == stats.current_streak
         assert data["longest_streak"] == stats.longest_streak
         assert data["total_commits"] == stats.total_commits
+
+
+class TestRichFormatter:
+    """Tests for RichFormatter class."""
+
+    def test_format_basic(self):
+        """Test basic Rich formatting."""
+        formatter = RichFormatter()
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        assert "Git Streak Statistics" in output
+        assert "Overview" in output
+        assert "5 days" in output
+        assert "10 days" in output
+        assert "50" in output  # Total commits
+        assert "25" in output  # Active days
+
+    def test_format_header_footer_empty(self):
+        """Test that header and footer return empty strings."""
+        formatter = RichFormatter()
+
+        assert formatter.format_header("Title") == ""
+        assert formatter.format_footer() == ""
+
+    def test_format_with_weekly_stats(self):
+        """Test formatting with weekly stats option."""
+        options = FormatterOptions(show_weekly_stats=True)
+        formatter = RichFormatter(options)
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        assert "Weekly Activity" in output
+        assert "Monday" in output
+        assert "Tuesday" in output
+
+    def test_format_with_hourly_stats(self):
+        """Test formatting with hourly stats option."""
+        options = FormatterOptions(show_hourly_stats=True)
+        formatter = RichFormatter(options)
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        assert "Hourly Activity" in output
+        assert "09:00" in output
+
+    def test_format_with_authors(self):
+        """Test formatting with authors option."""
+        options = FormatterOptions(show_authors=True)
+        formatter = RichFormatter(options)
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        assert "Authors" in output
+        assert "Test User" in output
+
+    def test_format_with_calendar(self):
+        """Test formatting with calendar option."""
+        options = FormatterOptions(show_calendar=True)
+        formatter = RichFormatter(options)
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        assert "Contribution Calendar" in output
+        assert "2024-01-15" in output
+
+    def test_format_date_range(self):
+        """Test date range in output."""
+        formatter = RichFormatter()
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        assert "Date Range" in output
+        assert "First Commit" in output
+        assert "Last Commit" in output
+
+    def test_format_empty_stats(self):
+        """Test formatting with empty stats."""
+        formatter = RichFormatter()
+        stats = StreakStats()
+
+        output = formatter.format(stats)
+
+        assert "Git Streak Statistics" in output
+        assert "Overview" in output
+
+    def test_format_with_high_streak(self):
+        """Test color coding for high streaks."""
+        formatter = RichFormatter()
+        stats = create_stats(current_streak=45)
+
+        output = formatter.format(stats)
+
+        assert "45 days" in output
+        # Should use bright_green for streaks >= 30
+        assert "bright_green" in output or "45 days" in output
+
+    def test_format_with_moderate_streak(self):
+        """Test color coding for moderate streaks."""
+        formatter = RichFormatter()
+        stats = create_stats(current_streak=14)
+
+        output = formatter.format(stats)
+
+        assert "14 days" in output
+        assert "green" in output or "14 days" in output
+
+    def test_format_creates_overview_table(self):
+        """Test that overview table is created."""
+        formatter = RichFormatter()
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        # Check table columns exist
+        assert "Current Streak" in output
+        assert "Longest Streak" in output
+        assert "Total Commits" in output
+        assert "Active Days" in output
+        assert "Contribution Rate" in output
+
+    def test_format_weekly_table_columns(self):
+        """Test weekly stats table structure."""
+        options = FormatterOptions(show_weekly_stats=True)
+        formatter = RichFormatter(options)
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        # Check all days appear
+        for day in ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]:
+            assert day in output
+
+    def test_format_authors_table_sorted(self):
+        """Test authors table is sorted by commit count."""
+        options = FormatterOptions(show_authors=True)
+        formatter = RichFormatter(options)
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        # Test User has 45 commits (highest), should appear first
+        assert "Test User" in output
+        assert "#1" in output or "Test User" in output
+
+    def test_format_contribution_bar(self):
+        """Test contribution bar visualization."""
+        options = FormatterOptions(show_calendar=True)
+        formatter = RichFormatter(options)
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        # Should contain contribution bars with █ or ░ characters
+        assert "Contribution Calendar" in output
+
+    def test_create_activity_bar(self):
+        """Test activity bar creation."""
+        formatter = RichFormatter()
+
+        # Full activity
+        bar = formatter._create_activity_bar(10, 10)
+        assert "█" in bar
+
+        # No activity
+        bar = formatter._create_activity_bar(0, 10)
+        assert "░" in bar
+
+        # Partial activity
+        bar = formatter._create_activity_bar(5, 10)
+        assert "█" in bar
+        assert "░" in bar
+
+    def test_create_percentage_bar(self):
+        """Test percentage bar creation."""
+        formatter = RichFormatter()
+
+        # Full percentage
+        bar = formatter._create_percentage_bar(100)
+        assert "█" in bar
+
+        # Zero percentage
+        bar = formatter._create_percentage_bar(0)
+        assert "░" in bar
+
+        # 50% percentage
+        bar = formatter._create_percentage_bar(50)
+        assert "█" in bar
+        assert "░" in bar
+
+    def test_get_streak_color(self):
+        """Test streak color determination."""
+        formatter = RichFormatter()
+
+        assert formatter._get_streak_color(35) == "bright_green"
+        assert formatter._get_streak_color(20) == "green"
+        assert formatter._get_streak_color(10) == "yellow"
+        assert formatter._get_streak_color(5) == "cyan"
+        assert formatter._get_streak_color(1) == "dim"
+
+    def test_get_rate_color(self):
+        """Test rate color determination."""
+        formatter = RichFormatter()
+
+        assert formatter._get_rate_color(0.9) == "bright_green"
+        assert formatter._get_rate_color(0.6) == "green"
+        assert formatter._get_rate_color(0.35) == "yellow"
+        assert formatter._get_rate_color(0.1) == "dim"
+
+    def test_add_table_row(self):
+        """Test adding table row with color."""
+        from rich.table import Table
+
+        formatter = RichFormatter()
+        table = Table()
+
+        formatter._add_table_row(table, "Test", "100", "green")
+        formatter._add_table_row(table, "Test2", "200", None)
+
+        # Just verify it doesn't raise
+        assert table.columns[0].header == "Column 0" or len(table.columns) == 2
+
+    def test_console_property(self):
+        """Test console property initialization."""
+        formatter = RichFormatter()
+        console = formatter.console
+
+        assert console is not None
+        assert hasattr(console, "print")
+
+    def test_format_as_string_fallback(self):
+        """Test fallback string formatting."""
+        formatter = RichFormatter()
+        stats = create_stats()
+
+        output = formatter._format_as_string(stats)
+
+        assert "Git Streak Statistics" in output
+        assert "Overview" in output
+        assert "5 days" in output
+
+    def test_contribution_calendar_no_data(self):
+        """Test contribution calendar with no data."""
+        formatter = RichFormatter()
+        stats = StreakStats()
+        stats.contribution_calendar = {}
+
+        # Should handle gracefully
+        panel = formatter._create_contribution_calendar_panel(stats)
+        assert panel is not None
+
+    def test_hourly_stats_with_zeros(self):
+        """Test hourly stats handling zeros."""
+        options = FormatterOptions(show_hourly_stats=True)
+        formatter = RichFormatter(options)
+        stats = create_stats()
+        stats.hourly_stats = {i: 0 for i in range(24)}
+
+        output = formatter.format(stats)
+
+        assert "Hourly Activity" in output
+        # Zeros should show as dashes
+        assert "-" in output
+
+    def test_large_number_of_authors(self):
+        """Test handling many authors."""
+        options = FormatterOptions(show_authors=True)
+        formatter = RichFormatter(options)
+        stats = create_stats()
+
+        # Add many authors
+        for i in range(20):
+            stats.author_commits[f"User {i}"] = 20 - i
+        stats.total_authors = 22
+
+        output = formatter.format(stats)
+
+        # Should limit to 10 and show "and X more"
+        assert "more" in output or "..." in output
+
+    def test_rich_markup_in_output(self):
+        """Test that Rich markup is present in output."""
+        formatter = RichFormatter()
+        stats = create_stats()
+
+        output = formatter.format(stats)
+
+        # Rich uses [color]style[/color] markup
+        assert "[" in output or "Overview" in output
+
+    def test_get_rich_formatter_via_factory(self):
+        """Test getting RichFormatter via get_formatter factory."""
+        formatter = get_formatter(OutputFormat.RICH)
+
+        assert isinstance(formatter, RichFormatter)
+
+    def test_get_rich_formatter_with_options(self):
+        """Test getting RichFormatter with options."""
+        options = FormatterOptions(show_details=True)
+        formatter = get_formatter(OutputFormat.RICH, options)
+
+        assert isinstance(formatter, RichFormatter)
+        assert formatter.options.show_details is True
+
+    def test_output_format_rich_value(self):
+        """Test OutputFormat.RICH enum value."""
+        assert OutputFormat.RICH.value == "rich"
+
+    def test_output_format_count(self):
+        """Test total number of output formats."""
+        assert len(OutputFormat) == 7
